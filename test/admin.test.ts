@@ -59,6 +59,16 @@ test('admin page lists users with names escaped', async () => {
   assert.ok(html.includes('&lt;script&gt;'));
 });
 
+test('admin pages let the browser send the real Origin on their own form POSTs', async () => {
+  // With "no-referrer" browsers serialize the Origin of a POST as "null" (Fetch spec), so the
+  // same-origin check below refused the admin's own "add user" form. "same-origin" keeps the
+  // real Origin for our own forms and still sends nothing to other sites.
+  const { adminGet } = setup();
+  const r = await adminGet('/admin');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('referrer-policy'), 'same-origin');
+});
+
 test('admin POST without matching Origin is refused (CSRF)', async () => {
   const { store, adminPost } = setup();
   assert.equal((await adminPost('/admin/users', { name: 'x', mode: 'mock' }, { origin: 'https://evil.test' })).status, 403);
@@ -164,7 +174,7 @@ test('POST reveals a working token once; a second POST gets 410', async () => {
   const r = await app.request(`/invite/${code}`, { method: 'POST' });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('cache-control'), 'no-store');
-  assert.equal(r.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(r.headers.get('referrer-policy'), 'same-origin');
   const html = await r.text();
   const token = /kgw_[A-Za-z0-9_-]{40,}/.exec(html)?.[0];
   assert.ok(token);

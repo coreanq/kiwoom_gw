@@ -41,7 +41,9 @@ type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string } }
 /** 관리·초대 HTML 응답 공통 헤더 */
 const PAGE_HEADERS: Record<string, string> = {
   'cache-control': 'no-store',
-  'referrer-policy': 'no-referrer',
+  // same-origin: 다른 사이트로는 주소(초대 링크 등)를 보내지 않는다. no-referrer 로 하면 브라우저가
+  // POST 의 Origin 을 "null" 로 보내서, 관리 화면 자기 폼까지 아래 Origin 검사에 막힌다.
+  'referrer-policy': 'same-origin',
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
   'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
