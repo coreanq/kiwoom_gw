@@ -1,0 +1,27 @@
+{
+  "name": "kiwoom-bots",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "피클에서 여러 사용자가 각자의 키움 키로 시세·잔고·매수·매도·조건검색을 하는 중계 서버 (Oracle VM)",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.19",
+    "hono": "^4.13.24",
+    "jose": "^5.10.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}

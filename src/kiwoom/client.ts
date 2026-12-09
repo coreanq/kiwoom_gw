@@ -1,0 +1,181 @@
+/**
+ * 키움 REST 호출기
+ * - 토큰은 프로세스 메모리에만 둔다 (디스크·로그에 남기지 않음)
+ * - 캐시 키 = 사용자 + 모드 + 앱키 + 시크릿 → 시크릿이 틀리면 남의 토큰에 닿지 않음
+ * - 재시도는 "토큰 만료/무효" 코드일 때 한 번뿐. 네트워크 오류·시간 초과·5xx 는 재시도하지 않는다
+ *   (주문이 실제로 접수됐는지 모르는 상황에서 다시 보내면 이중 주문이 될 수 있음)
+ */
+
+import { sha256, type Mode } from '../store.ts';
+import type { KiwoomCreds } from '../auth.ts';
+import { login } from './condition.ts';
+import { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
+import { openWs, type OpenSocket, type Socket } from './socket.ts';
+
+export { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
+
+export interface Endpoint {
+  rest: string;
+  ws: string;
+}
+export type Endpoints = Record<Mode, Endpoint>;
+
+export interface KiwoomRequest {
+  apiId: string;
+  path: string;
+  body: Record<string, unknown>;
+  nextKey?: string;
+}
+
+export interface KiwoomResult {
+  data: Record<string, unknown>;
+  contYn: string;
+  nextKey: string;
+}
+
+const TIMEOUT_MS = 10_000;
+/** 조건검색 한 번 전체(접속·LOGIN·목록·연속조회)에 쓰는 시간. Cloudflare 100초 제한보다 훨씬 짧게 */
+const WS_BUDGET_MS = 20_000;
+
+interface CachedToken {
+  owner: string;
+  token: string;
+  expiresAt: number;
+}
+
+function parseKstExpiry(dt: unknown): number {
+  const s = String(dt ?? '');
+  if (!/^\d{14}$/.test(s)) return Date.now() + 5 * 60_000; // 형식이 다르면 5분만 쓰고 다시 발급
+  return new Date(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10, 12)}:${s.slice(12, 14)}+09:00`).getTime();
+}
+
+export class KiwoomClient {
+  readonly endpoints: Endpoints;
+  private readonly fetchImpl: typeof fetch;
+  private readonly tokens = new Map<string, CachedToken>();
+  private readonly openSocket: OpenSocket;
+  private readonly wsBudgetMs: number;
+
+  constructor(endpoints: Endpoints, fetchImpl: typeof fetch = fetch, opts: { openSocket?: OpenSocket; wsBudgetMs?: number } = {}) {
+    this.endpoints = endpoints;
+    this.fetchImpl = fetchImpl;
+    this.openSocket = opts.openSocket ?? openWs;
+    this.wsBudgetMs = opts.wsBudgetMs ?? WS_BUDGET_MS;
+  }
+
+  /**
+   * 웹소켓을 한 번 열어 LOGIN 하고 fn 을 실행한 뒤 닫는다 (세션을 붙잡아 두지 않음).
+   * LOGIN 에서 토큰 만료가 나오면 한 번만 새 토큰으로 다시 한다.
+   * 재시도까지 포함해 전체가 하나의 마감 시각(deadline) 안에 끝나야 한다.
+   */
+  async wsSession<T>(owner: string, mode: Mode, creds: KiwoomCreds, fn: (s: Socket, deadline: number) => Promise<T>): Promise<T> {
+    const deadline = Date.now() + this.wsBudgetMs;
+    for (let attempt = 0; ; attempt += 1) {
+      const token = await this.token(owner, mode, creds);
+      const s = await this.openSocket(`${this.endpoints[mode].ws}/api/dostk/websocket`, Math.max(1, deadline - Date.now()));
+      try {
+        await login(s, token, deadline);
+        return await fn(s, deadline);
+      } catch (e) {
+        if (attempt === 0 && e instanceof KiwoomError && isAuthExpiry(e.returnCode, e.message)) {
+          this.tokens.delete(this.cacheKey(owner, mode, creds));
+          continue;
+        }
+        throw e;
+      } finally {
+        s.close();
+      }
+    }
+  }
+
+  /** 키움이 이 키로 토큰을 내줘서 지금 들고 있는가 (= 키움이 키를 받아들였다) */
+  hasToken(owner: string, mode: Mode, creds: KiwoomCreds): boolean {
+    return this.tokens.has(this.cacheKey(owner, mode, creds));
+  }
+
+  /** 정지·재발급·삭제 때 그 사용자의 토큰을 메모리에서 지운다 */
+
+  dropUser(owner: string): void {
+    for (const [key, t] of this.tokens) if (t.owner === owner) this.tokens.delete(key);
+  }
+
+  async token(owner: string, mode: Mode, creds: KiwoomCreds): Promise<string> {
+    const key = this.cacheKey(owner, mode, creds);
+    const cached = this.tokens.get(key);
+    if (cached && cached.expiresAt - Date.now() > 60_000) return cached.token;
+
+    const res = await this.post(`${this.endpoints[mode].rest}/oauth2/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json;charset=UTF-8', 'api-id': 'au10001' },
+      body: JSON.stringify({ grant_type: 'client_credentials', appkey: creds.appKey, secretkey: creds.secretKey }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const data = await this.readJson(res);
+    const code = returnCodeOf(data);
+    if (!res.ok || code !== 0 || typeof data.token !== 'string') {
+      throw new KiwoomError(`키움 토큰 발급 실패: ${String(data.return_msg ?? res.status)}`, code || null, res.status);
+    }
+    this.tokens.set(key, { owner, token: data.token, expiresAt: parseKstExpiry(data.expires_dt) });
+    return data.token;
+  }
+
+  async call(owner: string, mode: Mode, creds: KiwoomCreds, req: KiwoomRequest): Promise<KiwoomResult> {
+    let { res, data } = await this.send(owner, mode, creds, req);
+    if (res.status === 401 || isAuthExpiry(returnCodeOf(data), data.return_msg)) {
+      this.tokens.delete(this.cacheKey(owner, mode, creds));
+      ({ res, data } = await this.send(owner, mode, creds, req));
+    }
+
+    const code = returnCodeOf(data);
+    if (!res.ok || code !== 0) {
+      const msg = String(data.return_msg ?? '') || `HTTP ${res.status}`;
+      throw new KiwoomError(`키움 오류: ${msg}`, code || null, res.status);
+    }
+    return { data, contYn: res.headers.get('cont-yn') ?? 'N', nextKey: res.headers.get('next-key') ?? '' };
+  }
+
+  private async send(owner: string, mode: Mode, creds: KiwoomCreds, req: KiwoomRequest) {
+    const token = await this.token(owner, mode, creds);
+    const headers: Record<string, string> = {
+      'content-type': 'application/json;charset=UTF-8',
+      authorization: `Bearer ${token}`,
+      'api-id': req.apiId,
+    };
+    if (req.nextKey) {
+      headers['cont-yn'] = 'Y';
+      headers['next-key'] = req.nextKey;
+    }
+    const res = await this.post(`${this.endpoints[mode].rest}${req.path}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return { res, data: await this.readJson(res) };
+  }
+
+  /** 연결 실패·시간 초과도 KiwoomError 로 (returnCode 없음 = 키움이 답하지 않음) */
+  private async post(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await this.fetchImpl(url, init);
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      if (err.name === 'TimeoutError' || err.name === 'AbortError') throw new KiwoomError('키움 응답 시간 초과');
+      throw new KiwoomError(`키움 서버에 연결하지 못했습니다 (${err.message})`);
+    }
+  }
+
+  private async readJson(res: Response): Promise<Record<string, unknown>> {
+    const text = await res.text();
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private cacheKey(owner: string, mode: Mode, creds: KiwoomCreds): string {
+    return sha256(`${owner}\n${mode}\n${creds.appKey}\n${creds.secretKey}`);
+  }
+}

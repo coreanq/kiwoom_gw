@@ -1,0 +1,251 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store, type Permission } from '../src/store.ts';
+import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { OrderLog } from '../src/audit.ts';
+import { createApp } from '../src/app.ts';
+import { keyFingerprint } from '../src/auth.ts';
+import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+
+const APP_KEY = 'APPKEY-SECRET-LOOKING-123';
+const SECRET = 'SECRETKEY-VERY-PRIVATE-456';
+
+function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'condition']) {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-api-'));
+  const store = new Store(join(dir, 'users.json'));
+  const fake = new FakeKiwoom();
+  const client = new KiwoomClient(ENDPOINTS, fake.fetch);
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
+  const app = createApp({ store, client, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' } });
+  const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  const headers = {
+    authorization: `Bearer ${token}`,
+    'x-kiwoom-app-key': APP_KEY,
+    'x-kiwoom-secret-key': SECRET,
+  };
+  const get = (path: string) => app.request(path, { headers });
+  const post = (path: string, body: unknown) =>
+    app.request(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { dir, store, fake, app, user, token, get, post, orderLog };
+}
+
+test('GET /api/me returns the caller\'s name, mode and permissions', async () => {
+  const { get, app } = setup(['info']);
+  const r = await get('/api/me');
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'] });
+  assert.equal((await app.request('/api/me')).status, 401);
+});
+
+test('no permission → 403 and Kiwoom is never called', async () => {
+  const { get, fake } = setup(['balance']);
+  const r = await get('/api/stocks/005930');
+  assert.equal(r.status, 403);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('there is no generic passthrough to arbitrary Kiwoom APIs', async () => {
+  const { get, post, fake } = setup();
+  assert.equal((await get('/api/kiwoom?apiId=kt00018&endpoint=/api/dostk/acnt')).status, 404);
+  assert.equal((await post('/api/call', { apiId: 'kt10000', path: '/api/dostk/ordr' })).status, 404);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('stock info calls ka10001 and returns readable numbers', async () => {
+  const { get, fake } = setup(['info']);
+  fake.reply('/api/dostk/stkinfo', {
+    body: { return_code: 0, stk_cd: '005930', stk_nm: '삼성전자', cur_prc: '-75000', pred_pre: '-100', flu_rt: '-0.13', trde_qty: '10386116', mac: '4477000', per: '12.50', pbr: '1.10' },
+  });
+  const r = await get('/api/stocks/005930');
+  assert.equal(r.status, 200);
+  const body: any = await r.json();
+  assert.equal(body.name, '삼성전자');
+  assert.equal(body.price, 75000);
+  assert.equal(body.change, -100);
+  assert.equal(body.changeRate, -0.13);
+  assert.equal(body.per, 12.5);
+  const sent = fake.apiCalls()[0];
+  assert.equal(sent.headers['api-id'], 'ka10001');
+  assert.deepEqual(sent.body, { stk_cd: '005930' });
+});
+
+test('the app key is pinned only after Kiwoom accepts it, so a typo on first use is not locked in', async () => {
+  const { app, store, user, token, fake } = setup(['info']);
+  const withKey = (appKey: string) =>
+    app.request('/api/stocks/005930', { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': appKey, 'x-kiwoom-secret-key': SECRET } });
+
+  assert.equal((await app.request('/api/me', { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': 'TYPO', 'x-kiwoom-secret-key': SECRET } })).status, 200);
+  assert.equal(store.getUser(user.id)!.keyPin, null, '/me never reaches Kiwoom, so it must not pin');
+
+  fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
+  assert.equal((await withKey('TYPO')).status, 502);
+  assert.equal(store.getUser(user.id)!.keyPin, null, 'Kiwoom refused the key, so it must not pin');
+
+  assert.equal((await withKey(APP_KEY)).status, 200);
+  assert.equal(store.getUser(user.id)!.keyPin, keyFingerprint(APP_KEY));
+  assert.equal((await withKey('TYPO')).status, 403);
+});
+
+test('balance says when it stopped at the page cap while Kiwoom had more', async () => {
+  const { get, fake } = setup(['balance']);
+  for (let i = 0; i < 8; i += 1) {
+    fake.reply('/api/dostk/acnt', { body: { return_code: 0, acnt_evlt_remn_indv_tot: [{ stk_cd: 'A005930' }] }, headers: { 'cont-yn': 'Y', 'next-key': `P${i}` } });
+  }
+  const body: any = await (await get('/api/balance')).json();
+  assert.equal(fake.apiCalls().length, 5);
+  assert.equal(body.truncated, true);
+});
+
+test('Kiwoom unreachable on a read is a 502 that says so, not a generic 500', async () => {
+  const { get, fake } = setup(['info']);
+  fake.reply('/oauth2/token', new TypeError('fetch failed'));
+  const r = await get('/api/stocks/005930');
+  assert.equal(r.status, 502);
+  assert.match(((await r.json()) as { error: string }).error, /키움 서버에 연결하지 못했습니다/);
+});
+
+test('bad stock code is 400 without calling Kiwoom', async () => {
+  const { get, fake } = setup(['info']);
+  assert.equal((await get('/api/stocks/5930')).status, 400);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('balance follows continuation pages and normalizes holdings', async () => {
+  const { get, fake } = setup(['balance']);
+  fake.reply(
+    '/api/dostk/acnt',
+    {
+      body: {
+        return_code: 0, tot_pur_amt: '000000001000000', tot_evlt_amt: '000000001100000', tot_evlt_pl: '000000000100000', tot_prft_rt: '10.00', prsm_dpst_aset_amt: '000000005000000',
+        acnt_evlt_remn_indv_tot: [{ stk_cd: 'A005930', stk_nm: '삼성전자', rmnd_qty: '000000000000010', trde_able_qty: '000000000000010', pur_pric: '000000000070000', cur_prc: '000000075000', evlt_amt: '000000000750000', evltv_prft: '000000000050000', prft_rt: '7.14' }],
+      },
+      headers: { 'cont-yn': 'Y', 'next-key': 'P2' },
+    },
+    {
+      body: { return_code: 0, acnt_evlt_remn_indv_tot: [{ stk_cd: 'A000660', stk_nm: 'SK하이닉스', rmnd_qty: '000000000000001', cur_prc: '-00000200000' }] },
+      headers: { 'cont-yn': 'N' },
+    },
+  );
+  const r = await get('/api/balance');
+  assert.equal(r.status, 200);
+  const body: any = await r.json();
+  assert.equal(body.totals.evaluation, 1100000);
+  assert.equal(body.totals.estimatedAssets, 5000000);
+  assert.deepEqual(body.holdings.map((h: { code: string }) => h.code), ['005930', '000660']);
+  assert.equal(body.holdings[0].qty, 10);
+  assert.equal(body.holdings[1].price, 200000);
+  assert.equal(body.truncated, false);
+
+  const calls = fake.apiCalls();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].headers['api-id'], 'kt00018');
+  assert.deepEqual(calls[0].body, { qry_tp: '1', dmst_stex_tp: 'KRX' });
+  assert.equal(calls[1].headers['next-key'], 'P2');
+});
+
+test('order without confirm is only a preview: nothing sent, nothing logged', async () => {
+  const { post, fake, dir } = setup(['buy']);
+  const r = await post('/api/orders/buy', { code: '005930', qty: 10, type: 'market' });
+  assert.equal(r.status, 200);
+  const body: any = await r.json();
+  assert.equal(body.preview, true);
+  assert.deepEqual(body.order, { side: 'buy', code: '005930', qty: 10, type: 'market', price: null, mode: 'mock' });
+  assert.equal(fake.calls.length, 0);
+  assert.equal(existsSync(join(dir, 'orders.jsonl')), false);
+});
+
+test('confirmed market buy sends kt10000 with market type and logs it', async () => {
+  const { post, fake, orderLog } = setup(['buy']);
+  fake.reply('/api/dostk/ordr', { body: { return_code: 0, return_msg: '매수주문이 완료되었습니다', ord_no: '0000123' } });
+  const r = await post('/api/orders/buy', { code: '005930', qty: 10, type: 'market', confirm: true });
+  assert.equal(r.status, 200);
+  const body: any = await r.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.orderNo, '0000123');
+
+  const sent = fake.apiCalls()[0];
+  assert.equal(sent.headers['api-id'], 'kt10000');
+  assert.deepEqual(sent.body, { dmst_stex_tp: 'KRX', stk_cd: '005930', ord_qty: '10', ord_uv: '', trde_tp: '3' });
+
+  const [entry] = orderLog.recent(10);
+  assert.equal(entry.outcome, 'accepted');
+  assert.equal(entry.orderNo, '0000123');
+  assert.equal(entry.userName, '홍길동');
+});
+
+test('confirmed limit sell sends kt10001 with price', async () => {
+  const { post, fake } = setup(['sell']);
+  fake.reply('/api/dostk/ordr', { body: { return_code: 0, ord_no: '0000124' } });
+  const r = await post('/api/orders/sell', { code: '005930', qty: 3, type: 'limit', price: 76000, confirm: true });
+  assert.equal(r.status, 200);
+  const sent = fake.apiCalls()[0];
+  assert.equal(sent.headers['api-id'], 'kt10001');
+  assert.deepEqual(sent.body, { dmst_stex_tp: 'KRX', stk_cd: '005930', ord_qty: '3', ord_uv: '76000', trde_tp: '0' });
+});
+
+test('invalid orders are rejected before reaching Kiwoom', async () => {
+  const { post, fake } = setup(['buy']);
+  const bad = [
+    { code: '005930', qty: 0, type: 'market', confirm: true },
+    { code: '005930', qty: 1.5, type: 'market', confirm: true },
+    { code: '5930', qty: 1, type: 'market', confirm: true },
+    { code: '005930', qty: 1, type: 'limit', confirm: true },
+    { code: '005930', qty: 1, type: 'market', price: 70000, confirm: true },
+    { code: '005930', qty: 1, type: 'stop', confirm: true },
+    { code: '005930', qty: 1, type: 'market', confirm: 'yes' },
+  ];
+  for (const b of bad) assert.equal((await post('/api/orders/buy', b)).status, 400, JSON.stringify(b));
+  assert.equal(fake.calls.length, 0);
+});
+
+test('buy permission does not allow sell', async () => {
+  const { post, fake } = setup(['buy']);
+  assert.equal((await post('/api/orders/sell', { code: '005930', qty: 1, type: 'market', confirm: true })).status, 403);
+  assert.equal(fake.calls.length, 0);
+});
+
+test('order timeout is never retried and is logged as unknown', async () => {
+  const { post, fake, orderLog } = setup(['buy']);
+  fake.reply('/api/dostk/ordr', new Error('The operation was aborted due to timeout'));
+  const r = await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+  assert.equal(r.status, 504);
+  const body: any = await r.json();
+  assert.equal(body.outcome, 'unknown');
+  assert.equal(fake.apiCalls().length, 1);
+  assert.equal(orderLog.recent(1)[0].outcome, 'unknown');
+});
+
+test('rejected order is logged with Kiwoom\'s message', async () => {
+  const { post, fake, orderLog } = setup(['buy']);
+  fake.reply('/api/dostk/ordr', { body: { return_code: 20, return_msg: '[2000:주문가능금액이 부족합니다]' } });
+  const r = await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+  assert.equal(r.status, 502);
+  const entry = orderLog.recent(1)[0];
+  assert.equal(entry.outcome, 'rejected');
+  assert.match(entry.message, /주문가능금액/);
+});
+
+test('keys, secrets and access tokens never reach logs or the order record', async () => {
+  const { post, get, fake, dir, token } = setup();
+  const printed: string[] = [];
+  const orig = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+  for (const k of Object.keys(orig) as Array<keyof typeof orig>) console[k] = (...a: unknown[]) => { printed.push(a.map(String).join(' ')); };
+  try {
+    fake.reply('/api/dostk/ordr', { body: { return_code: 0, ord_no: '1' } }, new Error('boom'));
+    await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+    await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+    fake.reply('/api/dostk/stkinfo', new Error('network down'));
+    await get('/api/stocks/005930');
+  } finally {
+    Object.assign(console, orig);
+  }
+  const record = readFileSync(join(dir, 'orders.jsonl'), 'utf8');
+  for (const secret of [APP_KEY, SECRET, token]) {
+    assert.ok(!record.includes(secret), 'order record leaks a secret');
+    assert.ok(!printed.some((l) => l.includes(secret)), 'console leaks a secret');
+  }
+});

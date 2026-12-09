@@ -1,0 +1,22 @@
+// pm2 설정 예시. 복사해서 값만 바꾸세요: cp deploy/ecosystem.config.cjs.example deploy/ecosystem.config.cjs
+// 키움 키는 여기에 넣지 않습니다 (사용자가 요청마다 보냄).
+const path = require('node:path');
+
+module.exports = {
+  apps: [
+    {
+      name: 'kiwoom-gw',
+      script: 'dist/server.js',
+      cwd: path.join(__dirname, '..'),
+      env: {
+        PORT: '8787',
+        DATA_DIR: './data',
+        PUBLIC_ORIGIN: 'https://kiwoom-gw.<도메인>',
+        SERVER_IP: '<VM 공인 IP>',
+        ACCESS_TEAM_DOMAIN: '<팀이름>.cloudflareaccess.com',
+        ACCESS_AUD: '<Access 앱의 Application Audience (AUD) 태그>',
+        ADMIN_EMAILS: '<관리자 이메일, 여러 개면 쉼표>',
+      },
+    },
+  ],
+};

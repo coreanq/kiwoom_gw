@@ -1,0 +1,50 @@
+/**
+ * /api 요청 인증: 접속 토큰 → 사용자, 키움 키는 요청 헤더에서만 받는다
+ * 서버에는 키움 키가 없고, 대신 쓸 키(fallback)도 없다.
+ */
+
+import { sha256, type Permission, type Store, type User } from './store.ts';
+
+export interface KiwoomCreds {
+  appKey: string;
+  secretKey: string;
+}
+
+export class AuthError extends Error {
+  readonly status: 400 | 401 | 403;
+  constructor(status: 400 | 401 | 403, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** 키 원문 대신 저장하는 지문 */
+export function keyFingerprint(appKey: string): string {
+  return sha256(`kiwoom-app-key:${appKey}`);
+}
+
+export function authenticate(store: Store, headers: Headers): { user: User; creds: KiwoomCreds } {
+  const match = /^Bearer\s+(\S+)$/i.exec(headers.get('authorization') ?? '');
+  const user = match ? store.findUserByToken(match[1]) : undefined;
+  if (!user) throw new AuthError(401, '접속 토큰이 없거나 올바르지 않습니다.');
+  if (user.status !== 'active') throw new AuthError(403, '사용이 정지된 계정입니다. 운영자에게 문의하세요.');
+
+  const appKey = headers.get('x-kiwoom-app-key')?.trim();
+  const secretKey = headers.get('x-kiwoom-secret-key')?.trim();
+  if (!appKey || !secretKey) {
+    throw new AuthError(400, 'X-Kiwoom-App-Key, X-Kiwoom-Secret-Key 헤더가 필요합니다.');
+  }
+
+  // 묶기는 키움이 이 키로 토큰을 내준 뒤에 한다 (app.ts) — 첫 요청의 오타 키가 묶이지 않게
+  if (user.keyPin !== null && user.keyPin !== keyFingerprint(appKey)) {
+    throw new AuthError(403, '이 접속 토큰에 등록된 키움 앱 키와 다릅니다. 키를 바꿨다면 운영자에게 키 묶음 해제를 요청하세요.');
+  }
+
+  return { user, creds: { appKey, secretKey } };
+}
+
+export function requirePermission(user: User, permission: Permission): void {
+  if (!user.permissions.includes(permission)) {
+    throw new AuthError(403, `이 계정에는 '${permission}' 권한이 없습니다.`);
+  }
+}

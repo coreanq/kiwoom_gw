@@ -1,0 +1,35 @@
+# 의존성·빌드 결과
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# 운영 데이터 (사용자·토큰 해시·주문 기록). DATA_DIR 을 바꿔도 걸리게 파일 이름으로도 막는다
+data/
+users.json
+orders.jsonl
+
+# 설정·비밀 (예시 파일 *.example 만 올린다)
+*.env
+.env*
+deploy/ecosystem.config.cjs
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_oracle*
+
+# 로그
+*.log
+logs/
+.pm2/
+
+# 로컬 도구·OS
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

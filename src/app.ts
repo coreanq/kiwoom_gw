@@ -1,0 +1,231 @@
+/**
+ * HTTP 라우팅
+ *  /api/*    피클이 부르는 곳 (접속 토큰 + 키움 키 헤더)
+ *  /admin/*  운영자 관리 페이지 (Cloudflare Access 로그인 필수, 없으면 닫힘)
+ *  /invite/* 일회용 초대 링크
+ */
+
+import { Hono, type Context } from 'hono';
+import { authenticate, AuthError, keyFingerprint, requirePermission, type KiwoomCreds } from './auth.ts';
+import type { OrderLog } from './audit.ts';
+import { guideText } from './guide.ts';
+import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
+import {
+  balance, conditionList, conditionSearch, InputError, parseCode, parseOrder, parseSeq, placeOrder, stockInfo, type Ctx,
+} from './operations.ts';
+import { adminPage, inviteCreatedPage, invitePromptPage, inviteRevealPage, messagePage } from './pages.ts';
+import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
+
+export interface AdminOptions {
+  /** Access JWT 를 검증해 관리자 이메일을 돌려준다. 실패·미설정이면 null */
+  verify: (jwt: string | undefined) => Promise<string | null>;
+}
+
+export interface SiteOptions {
+  /** 외부 주소 (예: https://kiwoom-gw.example.com). 관리 POST 의 Origin 검사와 안내문에 쓴다 */
+  publicOrigin: string;
+  /** 사용자가 키움에 등록할 서버 IP */
+  serverIp: string;
+}
+
+export interface Deps {
+  store: Store;
+  client: KiwoomClient;
+  orderLog: OrderLog;
+  admin: AdminOptions;
+  site: SiteOptions;
+}
+
+type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string } };
+
+/** 관리·초대 HTML 응답 공통 헤더 */
+const PAGE_HEADERS: Record<string, string> = {
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+function page(c: Context, html: string, status: 200 | 403 | 404 | 410 = 200) {
+  return c.html(html, status, PAGE_HEADERS);
+}
+
+function formValues(v: unknown): string[] {
+  return (Array.isArray(v) ? v : v === undefined ? [] : [v]).map(String);
+}
+
+function parseUserForm(form: Record<string, unknown>): { name: string; mode: Mode; permissions: Permission[] } {
+  const name = String(form.name ?? '').trim().slice(0, 40);
+  if (!name) throw new InputError('이름을 입력하세요.');
+  const mode: Mode = form.mode === 'real' ? 'real' : 'mock';
+  const picked = new Set(formValues(form.perm));
+  return { name, mode, permissions: PERMISSIONS.filter((p) => picked.has(p)) };
+}
+
+const LAST_USED_WRITE_MS = 60_000;
+
+export function createApp(deps: Deps) {
+  const { store, client, orderLog } = deps;
+  const app = new Hono<Env>();
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  // 루트도 같은 사용법: 피클 AI 는 도메인만 알면 여기서 읽는다
+  app.get('/', (c) => c.text(guideText(deps.site.publicOrigin)));
+  app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin)));
+
+  // ── /admin (Cloudflare Access 로그인 + 같은 출처 POST 만) ──
+  const adminGate = async (c: Context<Env>, next: () => Promise<void>) => {
+    const email = await deps.admin.verify(c.req.header('cf-access-jwt-assertion'));
+    if (!email) return page(c, messagePage('접근 거부', '관리자 로그인이 확인되지 않았습니다.'), 403);
+    if (c.req.method === 'POST' && c.req.header('origin') !== new URL(deps.site.publicOrigin).origin) {
+      return page(c, messagePage('접근 거부', '다른 사이트에서 보낸 요청은 받지 않습니다.'), 403);
+    }
+    c.set('adminEmail', email);
+    await next();
+  };
+  app.use('/admin', adminGate);
+  app.use('/admin/*', adminGate);
+
+  const back = (c: Context) => c.redirect('/admin', 303);
+  const userOr404 = (id: string) => {
+    const u = store.getUser(id);
+    if (!u) throw new InputError('없는 사용자입니다.');
+    return u;
+  };
+
+  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100))));
+
+  app.post('/admin/users', async (c) => {
+    store.createUser(parseUserForm(await c.req.parseBody({ all: true })));
+    return back(c);
+  });
+
+  app.post('/admin/users/:id', async (c) => {
+    const u = userOr404(c.req.param('id'));
+    store.updateUser(u.id, parseUserForm(await c.req.parseBody({ all: true })));
+    return back(c);
+  });
+
+  app.post('/admin/users/:id/invite', (c) => {
+    const u = userOr404(c.req.param('id'));
+    const code = store.createInvite(u.id);
+    return page(c, inviteCreatedPage(u, `${deps.site.publicOrigin}/invite/${code}`));
+  });
+
+  app.post('/admin/users/:id/suspend', (c) => {
+    const u = userOr404(c.req.param('id'));
+    store.updateUser(u.id, { status: 'suspended' });
+    client.dropUser(u.id);
+    return back(c);
+  });
+
+  app.post('/admin/users/:id/resume', (c) => {
+    store.updateUser(userOr404(c.req.param('id')).id, { status: 'active' });
+    return back(c);
+  });
+
+  app.post('/admin/users/:id/unpin', (c) => {
+    const u = userOr404(c.req.param('id'));
+    store.updateUser(u.id, { keyPin: null });
+    client.dropUser(u.id);
+    return back(c);
+  });
+
+  app.post('/admin/users/:id/delete', (c) => {
+    const u = userOr404(c.req.param('id'));
+    store.deleteUser(u.id);
+    client.dropUser(u.id);
+    return back(c);
+  });
+
+  // ── /invite (GET 은 보기만, POST 에서 소비) ──────────────
+  const inviteGone = '만료됐거나 이미 사용된 링크입니다. 운영자에게 새 링크를 요청하세요.';
+
+  app.get('/invite/:code', (c) => {
+    const found = store.peekInvite(c.req.param('code'));
+    return found ? page(c, invitePromptPage(found.user)) : page(c, messagePage('초대 링크', inviteGone), 404);
+  });
+
+  app.post('/invite/:code', (c) => {
+    const redeemed = store.redeemInvite(c.req.param('code'));
+    if (!redeemed) return page(c, messagePage('초대 링크', inviteGone), 410);
+    client.dropUser(redeemed.user.id);
+    return page(c, inviteRevealPage(redeemed.user, redeemed.token, deps.site.publicOrigin, deps.site.serverIp));
+  });
+
+  // ── /api ─────────────────────────────────────────────
+  const api = new Hono<Env>();
+
+  api.use('*', async (c, next) => {
+    const { user, creds } = authenticate(store, c.req.raw.headers);
+    const last = user.lastUsedAt ? Date.parse(user.lastUsedAt) : 0;
+    if (Date.now() - last > LAST_USED_WRITE_MS) store.updateUser(user.id, { lastUsedAt: new Date().toISOString() });
+    c.set('user', user);
+    c.set('creds', creds);
+    try {
+      await next();
+    } finally {
+      // 아직 안 묶였고, 이번 요청에서 키움이 이 키로 토큰을 내줬으면 묶는다
+      if (store.getUser(user.id)?.keyPin === null && client.hasToken(user.id, user.mode, creds)) {
+        store.updateUser(user.id, { keyPin: keyFingerprint(creds.appKey) });
+      }
+    }
+  });
+
+  const ctx = (c: { get: (k: 'user' | 'creds') => unknown }): Ctx => ({
+    client,
+    user: c.get('user') as User,
+    creds: c.get('creds') as KiwoomCreds,
+  });
+
+  api.get('/me', (c) => {
+    const u = c.get('user');
+    return c.json({ name: u.name, mode: u.mode, permissions: u.permissions });
+  });
+
+  api.get('/stocks/:code', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await stockInfo(ctx(c), parseCode(c.req.param('code'))));
+  });
+
+  api.get('/balance', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await balance(ctx(c)));
+  });
+
+  for (const side of ['buy', 'sell'] as const) {
+    api.post(`/orders/${side}`, async (c) => {
+      requirePermission(c.get('user'), side);
+      const order = parseOrder(await c.req.json().catch(() => null));
+      const r = await placeOrder(ctx(c), side, order, orderLog);
+      return c.json(r.body, r.status);
+    });
+  }
+
+  api.get('/conditions', async (c) => {
+    requirePermission(c.get('user'), 'condition');
+    return c.json(await conditionList(ctx(c)));
+  });
+
+  api.post('/conditions/:seq/search', async (c) => {
+    requirePermission(c.get('user'), 'condition');
+    return c.json(await conditionSearch(ctx(c), parseSeq(c.req.param('seq'))));
+  });
+
+  app.route('/api', api);
+
+  app.notFound((c) => c.json({ error: '없는 주소입니다.' }, 404));
+
+  app.onError((err, c) => {
+    if (err instanceof AuthError) return c.json({ error: err.message }, err.status);
+    if (err instanceof InputError) return c.json({ error: err.message }, 400);
+    if (err instanceof KiwoomError) return c.json({ error: err.message, kiwoomCode: err.returnCode }, 502);
+    // 요청 헤더·본문은 찍지 않는다 (키가 들어 있음)
+    console.error(`[app] ${c.req.method} ${c.req.path} ${err.name}: ${err.message}`);
+    return c.json({ error: '서버 오류가 났습니다.' }, 500);
+  });
+
+  return app;
+}

@@ -1,0 +1,61 @@
+/** 테스트용 가짜 키움 서버 (fetch 대체). 실제 네트워크는 쓰지 않는다. */
+
+export interface Call {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+}
+
+type Reply = { status?: number; body?: unknown; headers?: Record<string, string> } | Error;
+
+export function kstPlus(ms: number): string {
+  const d = new Date(Date.now() + 9 * 3600_000 + ms);
+  return d.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+}
+
+export class FakeKiwoom {
+  calls: Call[] = [];
+  issued = 0;
+  /** path → 응답 대기열. 비면 기본 성공 응답 */
+  replies = new Map<string, Reply[]>();
+
+  reply(path: string, ...replies: Reply[]): void {
+    this.replies.set(path, [...(this.replies.get(path) ?? []), ...replies]);
+  }
+
+  apiCalls(): Call[] {
+    return this.calls.filter((c) => !c.url.endsWith('/oauth2/token'));
+  }
+
+  tokenCalls(): Call[] {
+    return this.calls.filter((c) => c.url.endsWith('/oauth2/token'));
+  }
+
+  fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    this.calls.push({ url, headers, body });
+    const path = new URL(url).pathname;
+
+    const queued = this.replies.get(path)?.shift();
+    if (queued instanceof Error) throw queued;
+    if (queued) {
+      return new Response(JSON.stringify(queued.body ?? {}), {
+        status: queued.status ?? 200,
+        headers: { 'content-type': 'application/json', ...(queued.headers ?? {}) },
+      });
+    }
+    if (path === '/oauth2/token') {
+      this.issued += 1;
+      const token = `tok-${body.appkey}-${body.secretkey}-${this.issued}`;
+      return Response.json({ token, token_type: 'bearer', expires_dt: kstPlus(86_400_000), return_code: 0 });
+    }
+    return Response.json({ return_code: 0, return_msg: '' });
+  };
+}
+
+export const ENDPOINTS = {
+  real: { rest: 'https://api.test', ws: 'wss://api.test:10000' },
+  mock: { rest: 'https://mockapi.test', ws: 'wss://mockapi.test:10000' },
+};
