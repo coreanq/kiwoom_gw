@@ -110,7 +110,7 @@ async function setup(permissions: Permission[] = ['condition']) {
   });
   const user = store.createUser({ name: 'a', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
-  const headers = { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': 'K', 'x-kiwoom-secret-key': 'S' };
+  const headers = { authorization: `Bearer ${token}.K.S` };
   const get = (p: string) => app.request(p, { headers });
   const post = (p: string) => app.request(p, { method: 'POST', headers });
   return { ws, rest, get, post };

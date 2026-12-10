@@ -1,17 +1,20 @@
 /**
  * HTTP 라우팅
- *  /api/*    피클이 부르는 곳 (접속 토큰 + 키움 키 헤더)
+ *  /api/*    Muse 가 부르는 곳 (Bearer 접속토큰.앱키.시크릿 한 값)
+ *  /kiwoom_gw.py  Muse 가 그대로 내려받아 쓰는 파이썬 클라이언트
  *  /admin/*  운영자 관리 페이지 (Cloudflare Access 로그인 필수, 없으면 닫힘)
  *  /invite/* 일회용 초대 링크
  */
 
+import { readFileSync } from 'node:fs';
 import { Hono, type Context } from 'hono';
 import { authenticate, AuthError, keyFingerprint, requirePermission, type KiwoomCreds } from './auth.ts';
 import type { OrderLog } from './audit.ts';
+import { clientScript } from './client-script.ts';
 import { guideText } from './guide.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import {
-  balance, conditionList, conditionSearch, InputError, parseCode, parseOrder, parseSeq, placeOrder, stockInfo, type Ctx,
+  accountNumbers, balance, conditionList, conditionSearch, InputError, parseCode, parseOrder, parseSeq, placeOrder, stockInfo, type Ctx,
 } from './operations.ts';
 import { adminPage, inviteCreatedPage, invitePromptPage, inviteRevealPage, messagePage } from './pages.ts';
 import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
@@ -46,10 +49,10 @@ const PAGE_HEADERS: Record<string, string> = {
   'referrer-policy': 'same-origin',
   'x-frame-options': 'DENY',
   'x-content-type-options': 'nosniff',
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function page(c: Context, html: string, status: 200 | 403 | 404 | 410 = 200) {
+function page(c: Context, html: string, status: 200 | 400 | 403 | 404 | 410 = 200) {
   return c.html(html, status, PAGE_HEADERS);
 }
 
@@ -65,7 +68,23 @@ function parseUserForm(form: Record<string, unknown>): { name: string; mode: Mod
   return { name, mode, permissions: PERMISSIONS.filter((p) => picked.has(p)) };
 }
 
+/** 초대 화면에서 받은 키움 키 두 개를 검사한다. 통합 키(토큰.앱키.시크릿)를 만드는 데만 쓰고 저장하지 않는다 */
+function parseKiwoomKeys(form: Record<string, unknown>): { appKey: string; secretKey: string } | { error: string } {
+  const appKey = String(form.appKey ?? '').trim();
+  const secretKey = String(form.secretKey ?? '').trim();
+  if (!appKey || !secretKey) return { error: '키움 앱 키와 시크릿 키를 모두 넣으세요.' };
+  // 통합 키는 점(.)으로 나누므로 키 안에 점이나 공백이 있으면 안 된다
+  if (![appKey, secretKey].every((k) => /^[!-~]{1,200}$/.test(k) && !k.includes('.'))) {
+    return { error: '키에 공백이나 점(.)이 들어 있습니다. 키움 포털에서 복사한 값을 그대로 넣었는지 확인하세요.' };
+  }
+  return { appKey, secretKey };
+}
+
 const LAST_USED_WRITE_MS = 60_000;
+
+/** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
+const IMAGES = new Map([['kiwoom-simple-auth-qr.png', 'image/png']]);
+const ASSET_DIR = new URL('../assets/', import.meta.url);
 
 export function createApp(deps: Deps) {
   const { store, client, orderLog } = deps;
@@ -73,9 +92,18 @@ export function createApp(deps: Deps) {
 
   app.get('/health', (c) => c.json({ ok: true }));
 
-  // 루트도 같은 사용법: 피클 AI 는 도메인만 알면 여기서 읽는다
+  // 루트도 같은 사용법: Muse 는 도메인만 알면 여기서 읽는다
   app.get('/', (c) => c.text(guideText(deps.site.publicOrigin)));
   app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin)));
+  // 에이전트가 호출 코드를 직접 짜지 않도록 미리 만든 클라이언트
+  app.get('/kiwoom_gw.py', (c) => c.text(clientScript(deps.site.publicOrigin)));
+  // 가이드·초대 화면의 화면 캡처 (Muse 가 사용자에게 보여 줄 수 있음)
+  app.get('/img/:name', (c) => {
+    const name = c.req.param('name');
+    const type = IMAGES.get(name);
+    if (!type) return c.json({ error: '없는 주소입니다.' }, 404);
+    return c.body(readFileSync(new URL(name, ASSET_DIR)), 200, { 'content-type': type, 'cache-control': 'public, max-age=86400' });
+  });
 
   // ── /admin (Cloudflare Access 로그인 + 같은 출처 POST 만) ──
   const adminGate = async (c: Context<Env>, next: () => Promise<void>) => {
@@ -147,14 +175,21 @@ export function createApp(deps: Deps) {
 
   app.get('/invite/:code', (c) => {
     const found = store.peekInvite(c.req.param('code'));
-    return found ? page(c, invitePromptPage(found.user)) : page(c, messagePage('초대 링크', inviteGone), 404);
+    return found ? page(c, invitePromptPage(found.user, deps.site.serverIp)) : page(c, messagePage('초대 링크', inviteGone), 404);
   });
 
-  app.post('/invite/:code', (c) => {
-    const redeemed = store.redeemInvite(c.req.param('code'));
+  app.post('/invite/:code', async (c) => {
+    const code = c.req.param('code');
+    const found = store.peekInvite(code);
+    if (!found) return page(c, messagePage('초대 링크', inviteGone), 410);
+    // 키가 틀리면 링크를 쓰지 않고 다시 입력받는다
+    const keys = parseKiwoomKeys(await c.req.parseBody().catch(() => ({})));
+    if ('error' in keys) return page(c, invitePromptPage(found.user, deps.site.serverIp, keys.error), 400);
+    const redeemed = store.redeemInvite(code);
     if (!redeemed) return page(c, messagePage('초대 링크', inviteGone), 410);
     client.dropUser(redeemed.user.id);
-    return page(c, inviteRevealPage(redeemed.user, redeemed.token, deps.site.publicOrigin, deps.site.serverIp));
+    const combinedKey = `${redeemed.token}.${keys.appKey}.${keys.secretKey}`;
+    return page(c, inviteRevealPage(redeemed.user, combinedKey, deps.site.publicOrigin, deps.site.serverIp));
   });
 
   // ── /api ─────────────────────────────────────────────
@@ -182,9 +217,16 @@ export function createApp(deps: Deps) {
     creds: c.get('creds') as KiwoomCreds,
   });
 
-  api.get('/me', (c) => {
+  api.get('/me', async (c) => {
     const u = c.get('user');
-    return c.json({ name: u.name, mode: u.mode, permissions: u.permissions });
+    // 계좌번호는 키움에 묻는다. 키움이 거절해도 me 는 접속 토큰 확인용이라 200 으로 이유와 함께 답한다
+    try {
+      const accounts = await accountNumbers(ctx(c));
+      return c.json({ name: u.name, mode: u.mode, permissions: u.permissions, accounts: accounts.length > 0 ? accounts : null });
+    } catch (err) {
+      if (!(err instanceof KiwoomError)) throw err;
+      return c.json({ name: u.name, mode: u.mode, permissions: u.permissions, accounts: null, accountsError: err.message });
+    }
   });
 
   api.get('/stocks/:code', async (c) => {

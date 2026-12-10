@@ -3,6 +3,7 @@
  */
 
 import type { OrderEntry } from './audit.ts';
+import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_PATH } from './guide.ts';
 import { PERMISSIONS, type Permission, type User } from './store.ts';
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -30,14 +31,7 @@ function kst(iso: string | null): string {
   return d.toISOString().slice(0, 16).replace('T', ' ');
 }
 
-function layout(title: string, body: string): string {
-  return `<!doctype html>
-<html lang="ko"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${esc(title)}</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#222}
+const ADMIN_CSS = `body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#222}
 h1{font-size:22px}h2{font-size:18px;margin-top:32px}
 .card{border:1px solid #ddd;border-radius:8px;padding:12px 16px;margin:12px 0}
 .muted{color:#777;font-size:13px}.warn{color:#b00020}
@@ -49,7 +43,69 @@ table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left}
 code,.token{font-family:ui-monospace,monospace;background:#f4f4f4;padding:2px 4px;border-radius:4px;word-break:break-all}
 .token{display:block;padding:12px;font-size:15px;margin:8px 0}
-</style></head><body>${body}</body></html>`;
+`;
+
+/**
+ * 초대 화면 (사람이 보는 곳). 호가창 관례를 따라 파랑은 할 일(버튼·링크), 빨강은 비밀·주의.
+ * 통합 키는 끊기지 않은 텍스트 하나로 두어, 복사할 때 공백이 끼지 않게 한다.
+ */
+const INVITE_CSS = `
+:root{--ink:#23262d;--muted:#5e6673;--rule:#e1e5eb;--surface:#f3f5f8;--act:#1c58c9;--secret:#d0242f;
+--sans:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+--mono:"D2Coding","Consolas","SFMono-Regular",ui-monospace,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.75 var(--sans);word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:40rem;margin:0 auto;padding:56px 20px 80px}
+h1{font-size:26px;line-height:1.35;font-weight:800;letter-spacing:-.02em;margin:0 0 12px}
+h2{font-size:19px;line-height:1.4;font-weight:700;margin:56px 0 16px}
+p{margin:0 0 12px}
+a{color:var(--act);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,input:focus-visible,.key:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+code{font-family:var(--mono);font-size:.92em;background:var(--surface);border-radius:4px;padding:1px 5px;word-break:break-all}
+.lead{font-size:17px;margin-bottom:28px}
+.note{color:var(--muted);font-size:14px;line-height:1.6}
+form{border:1px solid var(--rule);border-radius:12px;padding:20px;margin:0 0 16px}
+label{display:block;font-size:14px;font-weight:700;margin:0 0 6px}
+input{display:block;width:100%;font:15px/1.4 var(--mono);color:var(--ink);padding:11px 12px;border:1px solid #c6ccd5;border-radius:8px;margin:0 0 18px;background:#fff}
+button{display:block;width:100%;font:700 16px/1 var(--sans);color:#fff;background:var(--act);border:0;border-radius:8px;padding:15px 20px;cursor:pointer;margin:4px 0 12px}
+button:hover{background:#174aab}
+.error{border-left:3px solid var(--secret);background:#fdf1f2;color:#8e1520;padding:10px 14px;border-radius:0 8px 8px 0;margin:0 0 16px}
+.key{font:500 17px/1.65 var(--mono);background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--secret);border-radius:12px;padding:18px 20px;margin:0 0 10px;word-break:break-all;-webkit-user-select:all;user-select:all;cursor:text}
+.anatomy{font-size:13px;color:var(--muted);margin:0 0 24px}
+.anatomy span{display:inline-block;padding:1px 8px;border-radius:999px;font-weight:700}
+.anatomy .t{background:#e6e9ee;color:var(--ink)}
+.anatomy .a{background:#e5edfb;color:var(--act)}
+.anatomy .s{background:#fbe7e9;color:var(--secret)}
+.caution{border-left:3px solid var(--secret);padding:2px 0 2px 14px;margin:0 0 8px}
+.ip{font:700 18px/1.4 var(--mono);background:none;padding:0;color:var(--ink)}
+ol.steps{list-style:none;counter-reset:step;padding:0;margin:0}
+ol.steps>li{counter-increment:step;position:relative;padding:0 0 28px 46px}
+ol.steps>li::before{content:counter(step);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--ink);background:#fff;font:700 14px/27px var(--mono);text-align:center}
+ol.steps>li::after{content:"";position:absolute;left:15px;top:36px;bottom:6px;width:1.5px;background:var(--rule)}
+ol.steps>li:last-child{padding-bottom:0}
+ol.steps>li:last-child::after{display:none}
+ol.steps strong{display:block;font-size:16px;line-height:1.6;margin:2px 0 4px}
+ol.steps p{margin:0 0 8px}
+figure{margin:12px 0 4px;max-width:240px}
+figure img{display:block;width:100%;height:auto;border-radius:18px;border:1px solid var(--rule)}
+figcaption{font-size:13px;color:var(--muted);line-height:1.5;margin-top:8px}
+dl.fields{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:10px 0 12px;padding:14px 16px;background:var(--surface);border-radius:10px;font-size:15px}
+dl.fields dt{color:var(--muted)}
+dl.fields dd{margin:0}
+blockquote{margin:8px 0 0;padding:10px 14px;background:var(--surface);border-radius:10px}
+ul.rules{padding-left:20px;margin:0}
+ul.rules li{margin:0 0 8px}
+@media (max-width:480px){main{padding-top:32px}h1{font-size:23px}.key{font-size:15px;padding:14px 16px}}
+`;
+
+function layout(title: string, body: string, css = ADMIN_CSS): string {
+  return `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)}</title>
+<style>
+${css}</style></head><body>${body}</body></html>`;
 }
 
 export function messagePage(title: string, message: string): string {
@@ -125,40 +181,82 @@ export function inviteCreatedPage(user: User, link: string): string {
     '초대 링크',
     `<h1>${esc(user.name)}님 초대 링크</h1>
 <p class="token">${esc(link)}</p>
-<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. 24시간 안에 한 번만 열 수 있고, 열면 새 접속 토큰이 나오며 기존 토큰은 무효가 됩니다.</p>
+<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. 24시간 안에 쓸 수 있습니다. 링크에서 키움 앱 키와 시크릿 키를 넣으면 통합 키가 한 번 나오고, 그때 기존 통합 키(접속 토큰)는 무효가 됩니다.</p>
 <p class="muted">이 화면을 벗어나면 링크를 다시 볼 수 없습니다. 잃어버리면 새로 만드세요.</p>
 <p><a href="/admin">관리 화면으로</a></p>`,
   );
 }
 
-export function invitePromptPage(user: User): string {
+export function invitePromptPage(user: User, serverIp: string, error?: string): string {
+  const mode = MODE_LABELS[user.mode];
   return layout(
     '키움 중계 서버 초대',
-    `<h1>${esc(user.name)}님, 키움 중계 서버 초대입니다</h1>
-<p>아래 버튼을 누르면 접속 토큰이 <b>한 번만</b> 표시됩니다. 피클에 바로 넣을 수 있을 때 눌러 주세요.</p>
-<form method="post"><button>접속 토큰 보기</button></form>`,
+    `<main>
+<h1>${esc(user.name)}님, Muse 에 넣을 통합 키를 만드세요</h1>
+<p class="lead">키움 REST API 에서 받은 <b>${mode}</b> 앱 키와 시크릿 키를 넣으면, 세 값을 이어 붙인 통합 키가 한 번만 나옵니다. 그 값을 Muse 에 열려 있는 통합 키 입력 화면에 붙여 넣으면 됩니다.</p>
+${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
+<form method="post">
+<label for="appKey">키움 앱 키</label>
+<input type="text" name="appKey" id="appKey" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
+<label for="secretKey">키움 시크릿 키</label>
+<input type="text" name="secretKey" id="secretKey" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
+<button>통합 키 만들기</button>
+<p class="note">키는 통합 키를 만드는 데만 쓰고 서버에 저장하지 않습니다.</p>
+</form>
+<p class="note">이 링크는 Muse 에게 주지 말고 직접 여세요. 통합 키를 만들기 전까지는 링크를 다시 열 수 있습니다.</p>
+
+<h2>아직 키움 키가 없다면</h2>
+<ol class="steps">
+<li><strong>PC 에서 키움 포털에 로그인합니다.</strong>
+<p><a href="${KIWOOM_PORTAL}">${KIWOOM_PORTAL}</a></p>
+<p>간편인증(QR)은 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 오른쪽 위 QR 코드 아이콘을 눌러, PC 화면의 QR 을 찍습니다. 간편인증을 등록하지 않았다면 "간편인증 등록"부터 합니다.</p>
+<figure><img src="${QR_IMAGE_PATH}" width="585" height="684" alt="영웅문S# 간편인증 화면. 오른쪽 위 QR 코드 아이콘에 빨간 원이 그려져 있습니다."><figcaption>빨간 원이 QR 코드 아이콘입니다.</figcaption></figure></li>
+<li><strong>"API 사용신청"에서 REST API 를 신청하고 앱을 등록합니다.</strong>
+<p>${mode} 앱 키와 시크릿 키를 받습니다. 실전투자와 모의투자 키는 서로 다릅니다.</p></li>
+<li><strong>앱의 허용 IP 에 이 서버 IP 를 넣습니다.</strong>
+<p><code class="ip">${esc(serverIp)}</code></p>
+<p class="note">이 IP 가 없으면 키움이 요청을 거절합니다.</p></li>
+<li><strong>이 화면으로 돌아와 두 키를 넣습니다.</strong></li>
+</ol>
+</main>`,
+    INVITE_CSS,
   );
 }
 
-export function inviteRevealPage(user: User, token: string, origin: string, serverIp: string): string {
+export function inviteRevealPage(user: User, combinedKey: string, origin: string, serverIp: string): string {
   return layout(
-    '키움 중계 서버 접속 토큰',
-    `<h1>${esc(user.name)}님의 접속 토큰</h1>
-<span class="token">${esc(token)}</span>
-<p class="warn">이 화면을 닫으면 다시 볼 수 없습니다. 지금 피클에 넣어 두세요.</p>
-<h2>설정 순서</h2>
-<ol>
-<li>키움 OpenAPI 포털에서 <b>${MODE_LABELS[user.mode]}</b> 앱 키를 발급받고, IP 등록에 <code>${esc(serverIp)}</code> 를 추가하세요.</li>
-<li>피클 → 연결 추가에 아래를 넣으세요.
-<ul>
-<li>주소: <code>${esc(origin)}/api</code></li>
-<li>피클 지시문: "키움 요청을 처리하기 전에 <code>${esc(origin)}</code> 의 사용법을 읽고 따르세요."</li>
-<li>헤더 <code>Authorization</code>: <code>Bearer ${esc(token)}</code></li>
-<li>헤더 <code>X-Kiwoom-App-Key</code>: 내 키움 앱 키</li>
-<li>헤더 <code>X-Kiwoom-Secret-Key</code>: 내 키움 시크릿 키</li>
-</ul></li>
-<li>키움 앱 키와 시크릿은 피클에만 넣으세요. 이 페이지나 운영자에게 보내지 않습니다.</li>
-<li>키움에서 처음 성공한 앱 키가 이 토큰에 묶입니다. 그 뒤 키를 바꾸면 운영자에게 "키 묶음 해제"를 요청하세요.</li>
-</ol>`,
+    '키움 중계 서버 통합 키',
+    `<main>
+<h1>${esc(user.name)}님의 통합 키</h1>
+<p class="lead">Muse 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 전체가 선택됩니다.</p>
+<div class="key" tabindex="0">${esc(combinedKey)}</div>
+<p class="anatomy"><span class="t">접속 토큰</span>.<span class="a">키움 앱 키</span>.<span class="s">키움 시크릿 키</span></p>
+<p class="caution">이 화면을 닫으면 다시 볼 수 없습니다. Muse 에 넣을 때까지 이 탭을 열어 두세요.</p>
+<p class="caution">키움 키가 들어 있는 값입니다. 채팅이나 메모에 붙여 넣지 마세요.</p>
+
+<h2>Muse 에 넣기</h2>
+<ol class="steps">
+<li><strong>통합 키를 Muse 에 열려 있는 통합 키 입력 화면에 그대로 붙여 넣습니다.</strong>
+<p>채팅창이 아니라 보안 저장소 입력 화면입니다. 입력 화면이 보이지 않으면 Muse 에게 이렇게 말하세요. Muse 가 입력 화면을 띄웁니다.</p>
+<blockquote>"${esc(origin)} 의 사용법을 읽고 ${CONNECTOR_NAME} 커넥터로 키움 연결을 도와줘."</blockquote>
+<dl class="fields"><dt>항목 이름</dt><dd><code>${CONNECTOR_NAME}</code> (Muse 에서는 "Kiwoom Gw" 처럼 보일 수 있음)</dd>
+<dt>주소</dt><dd><code>${esc(origin)}/api</code></dd>
+<dt>값</dt><dd>위의 통합 키</dd></dl>
+<p class="note">예전에 따로 넣어 둔 값이 있으면 지우고 하나만 남기세요.</p></li>
+<li><strong>키움 포털에서 앱의 허용 IP 에 이 서버 IP 가 들어 있는지 확인합니다.</strong>
+<p><code class="ip">${esc(serverIp)}</code></p>
+<p class="note">없으면 키움이 요청을 거절합니다.</p></li>
+<li><strong>Muse 가 연결을 확인합니다.</strong>
+<p>Muse 가 이름과 계좌번호를 보여 주면 끝입니다. 쓰려던 계좌가 맞는지 확인하세요.</p></li>
+</ol>
+
+<h2>쓰는 동안</h2>
+<ul class="rules">
+<li>Muse 가 값을 채팅에 붙여 넣으라고 하면 넣지 말고 "보안 저장소로 받아 줘"라고 말하세요.</li>
+<li>주문은 Muse 가 매번 확인을 받게 두세요. "항상 허용"으로 바꾸지 마세요.</li>
+<li>키움에서 처음 성공한 앱 키가 이 통합 키에 묶입니다. 키를 바꾸려면 운영자에게 "키 묶음 해제"와 새 초대 링크를 요청하세요.</li>
+</ul>
+</main>`,
+    INVITE_CSS,
   );
 }

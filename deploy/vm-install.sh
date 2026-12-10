@@ -62,6 +62,9 @@ install_from() {  # $1 = 풀어 놓은 묶음 폴더
   mkdir -p "$APP/scripts" "$APP/deploy"
   cp "$1/scripts/smoke.mjs" "$APP/scripts/"
   cp "$1/deploy/ecosystem.config.cjs.example" "$1/deploy/vm-install.sh" "$APP/deploy/"
+  # 공개 이미지 (예전 묶음에는 없을 수 있다: 되돌리기 때도 멈추지 않게)
+  rm -rf "$APP/assets"
+  if [ -d "$1/assets" ]; then cp -r "$1/assets" "$APP/assets"; fi
 }
 
 start_app() {

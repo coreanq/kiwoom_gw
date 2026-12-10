@@ -80,7 +80,7 @@ bash deploy/pack.sh      # Git Bash 에서. 타입 검사, 시험, 빌드 후 re
 VM 폴더:
 ```
 ~/kiwoom-gw/
-  dist/ node_modules/ package.json package-lock.json scripts/ VERSION   배포 때마다 바뀜
+  dist/ assets/ node_modules/ package.json package-lock.json scripts/ VERSION   배포 때마다 바뀜
   deploy/ecosystem.config.cjs   설정. 처음 배포 때 만들어지고, 그 뒤 배포는 건드리지 않음
   data/                         운영 데이터. 배포가 건드리지 않음
   releases/current.tgz          지금 묶음 (previous.tgz 는 직전 묶음)
@@ -101,7 +101,7 @@ VM 폴더:
 1. Zero Trust 에서 Access 애플리케이션(Self-hosted)을 만듭니다.
    - 도메인 `kiwoom-gw.<도메인>`, 경로 `admin`
    - 정책: Allow, 포함 조건 = 운영자 이메일
-   - **루트 `/`, `/api`, `/invite`, `/guide` 는 Access 에 넣지 않습니다** (피클과 초대받은 사람이 로그인 없이 써야 함)
+   - **루트 `/`, `/api`, `/invite`, `/guide` 는 Access 에 넣지 않습니다** (Muse 와 초대받은 사람이 로그인 없이 써야 함)
 2. VM 의 설정 파일에 값을 넣고 다시 시작합니다.
    ```bash
    bash ~/kiwoom_vm.sh

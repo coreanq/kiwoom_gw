@@ -22,23 +22,35 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'c
   const app = createApp({ store, client, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' } });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
-  const headers = {
-    authorization: `Bearer ${token}`,
-    'x-kiwoom-app-key': APP_KEY,
-    'x-kiwoom-secret-key': SECRET,
-  };
+  const headers = { authorization: `Bearer ${token}.${APP_KEY}.${SECRET}` };
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
     app.request(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return { dir, store, fake, app, user, token, get, post, orderLog };
 }
 
-test('GET /api/me returns the caller\'s name, mode and permissions', async () => {
-  const { get, app } = setup(['info']);
+test('GET /api/me returns the caller\'s name, mode, permissions and account number (ka00001)', async () => {
+  const { get, app, fake } = setup(['info']);
+  fake.reply('/api/dostk/acnt', { body: { return_code: 0, return_msg: '', acctNo: '5012345678' } });
   const r = await get('/api/me');
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'] });
+  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'], accounts: ['5012345678'] });
+  const sent = fake.apiCalls()[0];
+  assert.equal(sent.headers['api-id'], 'ka00001');
+  assert.deepEqual(sent.body, {});
   assert.equal((await app.request('/api/me')).status, 401);
+});
+
+test('GET /api/me still answers when Kiwoom refuses the keys: accounts is null with the reason', async () => {
+  const { get, fake, store, user } = setup([]);
+  fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
+  const r = await get('/api/me');
+  assert.equal(r.status, 200);
+  const body: any = await r.json();
+  assert.equal(body.name, '홍길동');
+  assert.equal(body.accounts, null);
+  assert.match(body.accountsError, /8001/);
+  assert.equal(store.getUser(user.id)!.keyPin, null, 'Kiwoom refused the key, so it must not pin');
 });
 
 test('no permission → 403 and Kiwoom is never called', async () => {
@@ -76,10 +88,11 @@ test('stock info calls ka10001 and returns readable numbers', async () => {
 test('the app key is pinned only after Kiwoom accepts it, so a typo on first use is not locked in', async () => {
   const { app, store, user, token, fake } = setup(['info']);
   const withKey = (appKey: string) =>
-    app.request('/api/stocks/005930', { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': appKey, 'x-kiwoom-secret-key': SECRET } });
+    app.request('/api/stocks/005930', { headers: { authorization: `Bearer ${token}.${appKey}.${SECRET}` } });
 
-  assert.equal((await app.request('/api/me', { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': 'TYPO', 'x-kiwoom-secret-key': SECRET } })).status, 200);
-  assert.equal(store.getUser(user.id)!.keyPin, null, '/me never reaches Kiwoom, so it must not pin');
+  fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
+  assert.equal((await app.request('/api/me', { headers: { authorization: `Bearer ${token}.TYPO.${SECRET}` } })).status, 200);
+  assert.equal(store.getUser(user.id)!.keyPin, null, 'Kiwoom refused the key on /me, so it must not pin');
 
   fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
   assert.equal((await withKey('TYPO')).status, 502);

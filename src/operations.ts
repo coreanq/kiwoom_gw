@@ -49,6 +49,13 @@ function call(ctx: Ctx, apiId: string, path: string, body: Record<string, unknow
   return ctx.client.call(ctx.user.id, ctx.user.mode, ctx.creds, { apiId, path, body, nextKey });
 }
 
+/** 이 키움 키(토큰)에 연결된 계좌번호 (ka00001). 키움 주문 요청에는 계좌 칸이 없어 이 계좌로 나간다 */
+export async function accountNumbers(ctx: Ctx): Promise<string[]> {
+  const { data } = await call(ctx, 'ka00001', '/api/dostk/acnt', {});
+  const raw = data.acctNo;
+  return (Array.isArray(raw) ? raw : [raw]).map((v) => String(v ?? '').trim()).filter((v) => v !== '');
+}
+
 export async function stockInfo(ctx: Ctx, code: string) {
   const { data: d } = await call(ctx, 'ka10001', '/api/dostk/stkinfo', { stk_cd: code });
   return {

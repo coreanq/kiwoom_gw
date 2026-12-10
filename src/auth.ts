@@ -1,5 +1,5 @@
 /**
- * /api 요청 인증: 접속 토큰 → 사용자, 키움 키는 요청 헤더에서만 받는다
+ * /api 요청 인증: Bearer "접속토큰.앱키.시크릿" 한 값 → 사용자와 키움 키 (키움 키는 요청에서만 받는다)
  * 서버에는 키움 키가 없고, 대신 쓸 키(fallback)도 없다.
  */
 
@@ -24,16 +24,17 @@ export function keyFingerprint(appKey: string): string {
 }
 
 export function authenticate(store: Store, headers: Headers): { user: User; creds: KiwoomCreds } {
+  // 비밀 값은 한 값으로만 받는다: Bearer <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>
+  // Muse 는 요청 하나에 비밀 값을 하나만 실을 수 있다. 접속 토큰에는 '.' 이 없다.
   const match = /^Bearer\s+(\S+)$/i.exec(headers.get('authorization') ?? '');
-  const user = match ? store.findUserByToken(match[1]) : undefined;
+  if (!match) throw new AuthError(401, '접속 토큰이 없거나 올바르지 않습니다.');
+  const [token, appKey, secretKey, ...rest] = match[1].split('.');
+  if (!token || !appKey || !secretKey || rest.length > 0) {
+    throw new AuthError(400, 'Authorization 값은 "Bearer 접속토큰.키움앱키.키움시크릿키" 한 값이어야 합니다 (점 두 개로 이어 붙임).');
+  }
+  const user = store.findUserByToken(token);
   if (!user) throw new AuthError(401, '접속 토큰이 없거나 올바르지 않습니다.');
   if (user.status !== 'active') throw new AuthError(403, '사용이 정지된 계정입니다. 운영자에게 문의하세요.');
-
-  const appKey = headers.get('x-kiwoom-app-key')?.trim();
-  const secretKey = headers.get('x-kiwoom-secret-key')?.trim();
-  if (!appKey || !secretKey) {
-    throw new AuthError(400, 'X-Kiwoom-App-Key, X-Kiwoom-Secret-Key 헤더가 필요합니다.');
-  }
 
   // 묶기는 키움이 이 키로 토큰을 내준 뒤에 한다 (app.ts) — 첫 요청의 오타 키가 묶이지 않게
   if (user.keyPin !== null && user.keyPin !== keyFingerprint(appKey)) {

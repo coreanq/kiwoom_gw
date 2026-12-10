@@ -11,10 +11,9 @@
 
 const BASE = (process.env.GW_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const CODE = process.env.CODE ?? '005930';
+// 비밀 값은 한 값으로만 보낸다: Bearer <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>
 const headers = {
-  authorization: `Bearer ${process.env.GW_TOKEN ?? ''}`,
-  'x-kiwoom-app-key': process.env.KIWOOM_APP_KEY ?? '',
-  'x-kiwoom-secret-key': process.env.KIWOOM_SECRET_KEY ?? '',
+  authorization: `Bearer ${process.env.GW_TOKEN ?? ''}.${process.env.KIWOOM_APP_KEY ?? ''}.${process.env.KIWOOM_SECRET_KEY ?? ''}`,
   'content-type': 'application/json',
 };
 

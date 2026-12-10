@@ -32,8 +32,11 @@ function setup() {
     return app.request(path, { method: 'POST', headers, body });
   };
   const apiGet = (path: string, token: string) =>
-    app.request(path, { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': 'K', 'x-kiwoom-secret-key': 'S' } });
-  return { store, fake, app, adminGet, adminPost, apiGet, orderLog };
+    app.request(path, { headers: { authorization: `Bearer ${token}.K.S` } });
+  // 초대 링크 소비: 키움 앱 키와 시크릿 키를 함께 넣어야 통합 키가 나온다
+  const redeem = (code: string, keys: Record<string, string> = { appKey: 'APPKEY-1', secretKey: 'SECRET-1' }) =>
+    app.request(`/invite/${code}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(keys) });
+  return { store, fake, app, adminGet, adminPost, apiGet, redeem, orderLog };
 }
 
 function inviteCodeFrom(html: string): string {
@@ -161,29 +164,47 @@ test('opening an invite (GET) shows a button and does not consume it', async () 
     assert.equal(r.status, 200);
     const html = await r.text();
     assert.ok(html.includes('<form method="post"'));
+    assert.match(html, /<input type="text" name="appKey"[^>]*autocomplete="off"[^>]*required/);
+    assert.match(html, /<input type="text" name="secretKey"[^>]*autocomplete="off"[^>]*required/);
+    assert.ok(html.includes('203.0.113.10'), 'shows the server IP before the keys are made (the portal may ask for it)');
     assert.ok(!/kgw_[A-Za-z0-9_-]{20,}/.test(html), 'GET must not reveal a token');
   }
   assert.ok(store.peekInvite(code));
 });
 
-test('POST reveals a working token once; a second POST gets 410', async () => {
-  const { store, app } = setup();
+test('POST with the Kiwoom keys reveals one combined key once; it works as the Bearer value; a second POST gets 410', async () => {
+  const { store, app, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const code = store.createInvite(u.id);
 
-  const r = await app.request(`/invite/${code}`, { method: 'POST' });
+  const r = await redeem(code);
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.equal(r.headers.get('referrer-policy'), 'same-origin');
   const html = await r.text();
-  const token = /kgw_[A-Za-z0-9_-]{40,}/.exec(html)?.[0];
-  assert.ok(token);
+  const combined = /kgw_[A-Za-z0-9_-]{40,}\.APPKEY-1\.SECRET-1/.exec(html)?.[0];
+  assert.ok(combined, 'shows token.appKey.secret as one value');
   assert.ok(html.includes('203.0.113.10'), 'setup steps mention the server IP');
   assert.ok(html.includes(`${ORIGIN}/api`));
 
-  const me = await app.request('/api/me', { headers: { authorization: `Bearer ${token}`, 'x-kiwoom-app-key': 'K', 'x-kiwoom-secret-key': 'S' } });
+  const me = await app.request('/api/me', { headers: { authorization: `Bearer ${combined}` } });
   assert.equal(me.status, 200);
-  assert.equal((await app.request(`/invite/${code}`, { method: 'POST' })).status, 410);
+  assert.equal((await redeem(code)).status, 410);
+});
+
+test('the invite form needs both Kiwoom keys without dots or spaces; a refused form does not use up the invite', async () => {
+  const { store, app, redeem } = setup();
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const code = store.createInvite(u.id);
+  for (const keys of [{}, { appKey: 'APPKEY-1' }, { appKey: 'A.B', secretKey: 'S' }, { appKey: 'A', secretKey: 'S S' }] as Record<string, string>[]) {
+    const r = await redeem(code, keys);
+    assert.equal(r.status, 400, JSON.stringify(keys));
+    const html = await r.text();
+    assert.ok(html.includes('<form method="post"'), 'shows the form again');
+    assert.ok(!/kgw_[A-Za-z0-9_-]{20,}/.test(html), 'no token on a refused form');
+  }
+  assert.ok(store.peekInvite(code), 'invite still usable');
+  assert.equal((await app.request(`/invite/${code}`)).status, 200);
 });
 
 test('unknown invite code is 404', async () => {
@@ -193,13 +214,13 @@ test('unknown invite code is 404', async () => {
 });
 
 test('redeeming a new invite drops the user\'s cached Kiwoom token', async () => {
-  const { store, fake, app, apiGet } = setup();
+  const { store, fake, apiGet, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: ['info'] });
   const first = store.redeemInvite(store.createInvite(u.id))!;
   fake.reply('/api/dostk/stkinfo', { body: { return_code: 0 } }, { body: { return_code: 0 } });
   await apiGet('/api/stocks/005930', first.token);
 
-  const html = await (await app.request(`/invite/${store.createInvite(u.id)}`, { method: 'POST' })).text();
+  const html = await (await redeem(store.createInvite(u.id))).text();
   const second = /kgw_[A-Za-z0-9_-]{40,}/.exec(html)![0];
   assert.equal((await apiGet('/api/stocks/005930', first.token)).status, 401);
   assert.equal((await apiGet('/api/stocks/005930', second)).status, 200);
@@ -229,4 +250,103 @@ test('the guide tells a human visitor how to get access, and the AI to start wit
   const text = await (await app.request('/')).text();
   assert.match(text, /초대 링크/);
   assert.match(text, /먼저 GET \/api\/me/);
+});
+
+test('the guide is written for Muse: secrets only in its secure storage for this host, never invite links', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  assert.match(text, /Muse/);
+  assert.ok(!text.includes('피클'), 'no Pickle wording left');
+  assert.ok(text.includes('gw.test'), 'names the host the secrets belong to');
+  assert.match(text, /보안 저장소/);
+  assert.match(text, /\/invite\//, 'warns the AI away from invite links');
+  assert.ok(!text.includes('203.0.113.10'), 'the public guide does not show the server IP');
+});
+
+test('the guide walks the user step by step from the Kiwoom REST API application', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  assert.ok(text.includes('https://openapi.kiwoom.com/simpleAuthLoginView'), 'names the Kiwoom application page');
+  assert.match(text, /영웅문S#.*메뉴.*인증\/보안.*간편인증/, 'explains the mobile 간편인증 path');
+  assert.match(text, /QR/);
+  assert.match(text, /1단계[\s\S]*2단계[\s\S]*3단계[\s\S]*4단계[\s\S]*5단계[\s\S]*6단계/, 'numbered steps in order');
+  assert.ok(text.includes(`${ORIGIN}/kiwoom_gw.py`), 'points the agent at the ready-made client');
+  assert.match(text, /직접 짜지/, 'tells the agent not to write its own API code');
+  assert.ok(text.includes('KIWOOM_GW_CREDENTIAL'));
+});
+
+test('the guide follows the invite flow: the invite page makes the combined key, nobody joins it by hand', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  assert.ok(!text.includes('접속 토큰 보기'), 'old button name gone');
+  assert.match(text, /4단계[^\n]*\n[\s\S]*보안 저장소 입력 화면[\s\S]*5단계/, 'step 4: Muse opens the secure input first and waits');
+  assert.match(text, /5단계[^\n]*\n[\s\S]*통합 키 만들기[\s\S]*그대로[\s\S]*열려 있는 입력 화면[\s\S]*6단계/,
+    'step 5: the user makes the key on the invite page and pastes it as is into the waiting input');
+  assert.match(text, /직접 이어 붙이게 하지/, 'the AI must not ask the user to join the values');
+});
+
+test('the first AI rule: try me first, and on a missing credential or 401 open the secure input for the combined key at once', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  const rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0];
+  const first = rules.split('\n- ')[1];
+  assert.match(first, /^먼저 할 일/, 'it is the first rule');
+  assert.match(first, /GET \/api\/me/);
+  assert.match(first, /401/);
+  assert.match(first, /보안 저장소 입력 화면을 띄워 통합 키/);
+  assert.match(first, /기다리지 마세요/);
+  assert.match(first, /me 가 성공할 때까지[^\n]*stock[^\n]*balance/);
+  const second = rules.split('\n- ')[2];
+  assert.match(second, /^계좌번호를 항상/, 'the second rule: always show the account number');
+  assert.match(second, /계좌번호: 알 수 없음/);
+  assert.match(second, /추측/);
+  assert.match(text, /"accounts"/, 'the reference describes the accounts field of me');
+});
+
+test('the combined key page tells the person to paste it into the input Muse already has open', async () => {
+  const { store, redeem } = setup();
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const html = await (await redeem(store.createInvite(u.id))).text();
+  assert.match(html, /열려 있는 통합 키 입력 화면/);
+});
+
+test('the guide and the invite page give the Muse connector and its secret the same fixed name', async () => {
+  const { store, app, redeem } = setup();
+  const guide = await (await app.request('/')).text();
+  assert.match(guide, /커넥터 이름[^\n]*kiwoom-gw/, 'guide fixes the connector name');
+  assert.match(guide, /보안 저장소 항목 이름[^\n]*kiwoom-gw/, 'guide fixes the stored secret name');
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const reveal = await (await redeem(store.createInvite(u.id))).text();
+  assert.match(reveal, /kiwoom-gw/, 'invite page uses the same name');
+});
+
+test('the 간편인증 QR screenshot is served and shown in the guide and on the invite page', async () => {
+  const { store, app } = setup();
+  const r = await app.request('/img/kiwoom-simple-auth-qr.png');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/png');
+  const png = new Uint8Array(await r.arrayBuffer());
+  assert.deepEqual([...png.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], 'PNG bytes');
+  assert.equal((await app.request('/img/../package.json')).status, 404);
+  assert.equal((await app.request('/img/other.png')).status, 404);
+
+  const guide = await (await app.request('/')).text();
+  assert.ok(guide.includes(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide links the screenshot for Muse to show');
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const prompt = await (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
+  assert.match(prompt, /<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/);
+});
+
+test('invite pages tell the person to set up Muse themselves', async () => {
+  const { store, app, redeem } = setup();
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const code = store.createInvite(u.id);
+  const prompt = await (await app.request(`/invite/${code}`)).text();
+  const reveal = await (await redeem(code)).text();
+  for (const html of [prompt, reveal]) {
+    assert.match(html, /Muse/);
+    assert.ok(!html.includes('피클'), 'no Pickle wording left');
+  }
+  assert.match(reveal, /보안 저장소/);
+  assert.match(reveal, /채팅/, 'says not to paste the values into the chat');
 });
