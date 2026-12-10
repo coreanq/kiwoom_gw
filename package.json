@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Muse(Meta AI 에이전트)에서 여러 사용자가 각자의 키움 키로 시세·잔고·매수·매도·조건검색을 하는 중계 서버 (Oracle VM)",
+  "description": "Muse(Meta AI 에이전트)에서 여러 사용자가 각자의 키움 키로 시세·잔고·매수·매도·조건검색을 하는 키움 REST API 중계 서버 (직접 운영)",
+  "license": "MIT",
   "engines": {
     "node": ">=18.18"
   },

@@ -4,6 +4,7 @@
 
 import type { OrderEntry } from './audit.ts';
 import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_PATH } from './guide.ts';
+import { ORDER_TYPES } from './operations.ts';
 import { PERMISSIONS, type Permission, type User } from './store.ts';
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -147,14 +148,26 @@ function userCard(u: User): string {
 </div>`;
 }
 
+const SIDE_LABELS: Record<OrderEntry['side'], string> = { buy: '매수', sell: '매도', cancel: '취소', modify: '정정' };
+
+/** 유형 칸: 매수·매도는 주문 유형(과 가격), 취소·정정은 원주문 번호 (정정은 새 가격) */
+function orderKind(o: OrderEntry): string {
+  if (o.side === 'cancel') return `원주문 ${esc(o.originalOrderNo ?? '')}`;
+  if (o.side === 'modify') return `원주문 ${esc(o.originalOrderNo ?? '')} → ${esc(o.price)}`;
+  const t = o.type ? ORDER_TYPES[o.type] : undefined;
+  if (!t) return esc(o.type);
+  return t.priced ? `${t.name} ${esc(o.price)}` : t.name;
+}
+
 function orderTable(orders: OrderEntry[]): string {
   if (orders.length === 0) return '<p class="muted">아직 주문이 없습니다.</p>';
   const outcome = { accepted: '접수', rejected: '거절', unknown: '<b class="warn">확인 필요</b>' } as const;
+  const amend = (o: OrderEntry) => o.side === 'cancel' || o.side === 'modify';
   const rows = orders
     .map(
       (o) => `<tr><td>${esc(kst(o.at))}</td><td>${esc(o.userName)}</td><td>${MODE_LABELS[o.mode]}</td>
-<td>${o.side === 'buy' ? '매수' : '매도'}</td><td>${esc(o.code)}</td><td>${esc(o.qty)}</td>
-<td>${o.type === 'market' ? '시장가' : `지정가 ${esc(o.price)}`}</td><td>${outcome[o.outcome]}</td>
+<td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
+<td>${orderKind(o)}</td><td>${outcome[o.outcome]}</td>
 <td>${esc(o.orderNo ?? '')}</td><td>${esc(o.message)}</td></tr>`,
     )
     .join('');

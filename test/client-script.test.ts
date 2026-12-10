@@ -56,23 +56,29 @@ function findPython(): string | null {
 
 const python = findPython();
 
-test('the client works end to end against the server (one combined secret, order preview only)', { skip: python ? false : 'python not installed' }, async () => {
-  const { dir, app, token } = setup();
+/** 서버를 띄우고, 그 주소를 가리키게 고친 kiwoom_gw.py 를 파이썬으로 실행하는 run() 을 준다 */
+async function startClient(app: ReturnType<typeof createApp>, dir: string) {
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
   await new Promise((resolve) => server.once('listening', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const py = (await (await app.request('/kiwoom_gw.py')).text()).replace(`BASE = "${ORIGIN}/api"`, `BASE = "http://127.0.0.1:${port}/api"`);
+  const file = join(dir, 'kiwoom_gw.py');
+  writeFileSync(file, py);
+  const run = (args: string[], credential?: string) =>
+    new Promise<{ code: number; out: string; err: string }>((resolve) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
+      delete env.KIWOOM_GW_CREDENTIAL;
+      if (credential !== undefined) env.KIWOOM_GW_CREDENTIAL = credential;
+      execFile(python!, [file, ...args], { env }, (e, out, err) =>
+        resolve({ code: e ? Number((e as { code?: number }).code ?? 1) : 0, out: String(out), err: String(err) }));
+    });
+  return { run, close: () => server.close() };
+}
+
+test('the client works end to end against the server (one combined secret, order preview only)', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient(app, dir);
   try {
-    const port = (server.address() as AddressInfo).port;
-    const py = (await (await app.request('/kiwoom_gw.py')).text()).replace(`BASE = "${ORIGIN}/api"`, `BASE = "http://127.0.0.1:${port}/api"`);
-    const file = join(dir, 'kiwoom_gw.py');
-    writeFileSync(file, py);
-    const run = (args: string[], credential?: string) =>
-      new Promise<{ code: number; out: string; err: string }>((resolve) => {
-        const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
-        delete env.KIWOOM_GW_CREDENTIAL;
-        if (credential !== undefined) env.KIWOOM_GW_CREDENTIAL = credential;
-        execFile(python!, [file, ...args], { env }, (e, out, err) =>
-          resolve({ code: e ? Number((e as { code?: number }).code ?? 1) : 0, out: String(out), err: String(err) }));
-      });
     const cred = `${token}.APPKEY-1.SECRET-1`;
 
     const me = await run(['me'], cred);
@@ -95,6 +101,76 @@ test('the client works end to end against the server (one combined secret, order
     const usage = await run(['buy', '005930', 'ten'], cred);
     assert.equal(usage.code, 2);
   } finally {
-    server.close();
+    close();
+  }
+});
+
+test('a confirmed order that loses the connection warns that it may have gone through; a lookup does not', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  close(); // 접속이 안 되는 상태 (보낸 뒤 응답을 못 받은 경우와 같은 처지)
+  const cred = `${token}.APPKEY-1.SECRET-1`;
+  for (const args of [['buy', '005930', '1', '--confirm'], ['cancel', '0000123', '005930', '--confirm']]) {
+    const r = await run(args, cred);
+    assert.equal(r.code, 3, args.join(' '));
+    assert.match(r.err, /접수됐는지 모릅니다[^\n]*다시 보내지 마세요/, `${args[0]} warns not to resend`);
+  }
+  const lookup = await run(['me'], cred);
+  assert.equal(lookup.code, 3);
+  assert.doesNotMatch(lookup.err, /다시 보내지 마세요/);
+});
+
+test('the client has a function for every new feature', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  for (const fn of ['chart', 'orderbook', 'search_stocks', 'profile', 'index', 'index_chart', 'cash', 'open_orders', 'fills', 'order_status',
+    'available', 'cancel', 'modify', 'condition_search']) {
+    assert.match(py, new RegExp(`^def ${fn}\\(`, 'm'), `defines ${fn}()`);
+  }
+  for (const cmd of ['chart ', 'orderbook ', 'search ', 'profile ', 'index ', 'cash ', 'orders ', 'fills ', 'order-status ', 'available ',
+    'cancel ', 'modify ', 'condition-search ']) {
+    assert.ok(py.includes(`python3 kiwoom_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
+  }
+  assert.match(py, /python3 kiwoom_gw\.py buy [^\n]*--type/, 'usage shows --type for buy');
+});
+
+test('the client runs the new commands; cancel stays a preview until --confirm; search 0 points to condition-search', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, fake, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    const okBody = (b: Record<string, unknown>) => ({ body: { return_code: 0, return_msg: '', ...b } });
+
+    fake.reply('/api/dostk/chart', okBody({ stk_min_pole_chart_qry: [{ cur_prc: '-78800', trde_qty: '7913', cntr_tm: '20250917132000' }] }));
+    const chart = await run(['chart', '005930', 'minute', '5', '--count', '2'], cred);
+    assert.equal(chart.code, 0, chart.err);
+    assert.equal(JSON.parse(chart.out).rows[0].close, 78800);
+    assert.deepEqual(fake.apiCalls().at(-1)!.body, { stk_cd: '005930', tic_scope: '5', upd_stkpc_tp: '1' });
+
+    const before = fake.apiCalls().length;
+    const preview = await run(['cancel', '0000123', '005930'], cred);
+    assert.equal(preview.code, 0, preview.err);
+    assert.equal(JSON.parse(preview.out).preview, true);
+    assert.equal(fake.apiCalls().length, before, 'a cancel preview sends nothing');
+
+    fake.reply('/api/dostk/ordr', okBody({ ord_no: '0000124', return_msg: '매수취소 주문입력이 완료되었습니다' }));
+    const cancel = await run(['cancel', '0000123', '005930', '2', '--confirm'], cred);
+    assert.equal(cancel.code, 0, cancel.err);
+    assert.equal(JSON.parse(cancel.out).outcome, 'accepted');
+    assert.deepEqual(fake.apiCalls().at(-1)!.body, { dmst_stex_tp: 'KRX', orig_ord_no: '0000123', stk_cd: '005930', cncl_qty: '2' });
+
+    const best = await run(['buy', '005930', '3', '--type', 'best'], cred);
+    assert.equal(best.code, 0, best.err);
+    assert.equal(JSON.parse(best.out).typeName, '최유리지정가');
+
+    const seq = await run(['search', '0'], cred);
+    assert.equal(seq.code, 2);
+    assert.match(seq.err, /condition-search/);
+
+    for (const args of [['chart', '005930'], ['buy', '005930', '1', '--type'], ['orders', '--confirm'], ['me', '--count', '3']]) {
+      assert.equal((await run(args, cred)).code, 2, args.join(' '));
+    }
+  } finally {
+    close();
   }
 });

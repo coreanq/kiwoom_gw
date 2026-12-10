@@ -303,6 +303,60 @@ test('the first AI rule: try me first, and on a missing credential or 401 open t
   assert.match(text, /"accounts"/, 'the reference describes the accounts field of me');
 });
 
+test('the guide makes the AI ask for the quantity when the user did not say it', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  const rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0];
+  assert.match(rules, /수량[^\n]*말하지 않았으면[^\n]*반드시 물어/);
+  assert.match(rules, /수량을 추측하거나[^\n]*정하지 마세요/);
+  const usage = text.split('## 2. 사용')[1].split('\n## ')[0];
+  assert.match(usage, /수량[^\n]*물어/, 'the order steps repeat it');
+});
+
+test('the guide never lets notFound right after an order read as "nothing filled", and tells the AI to refetch an old client', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  const usage = text.split('## 2. 사용')[1].split('\n## ')[0];
+  assert.doesNotMatch(usage, /notFound[^\n]*체결된 것 없이 끝났다/, 'the lookup may lag; notFound is not proof');
+  assert.match(usage, /"notFound"[^\n]*\n?[^\n]*(order-status|fills)[^\n]*다시 확인/, 'notFound means check again');
+  assert.match(usage, /notFound[\s\S]{0,200}다시 주문하지 마세요/, 'never reorder on notFound');
+  assert.match(usage, /알 수 없는 명령[^\n]*curl -fsSLO [^\n]*kiwoom_gw\.py/, 'an unknown command means the client is old: fetch it again');
+  assert.match(usage, /종료 코드:[^\n]*3 접속 실패[^\n]*--confirm[^\n]*다시 보내지/, 'exit 3 on a confirmed order is not a reason to resend');
+});
+
+test('the guide lists the new commands, explains the fill check, and documents the new endpoints', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  const usage = text.split('## 2. 사용')[1].split('\n## ')[0];
+  for (const cmd of ['chart 005930', 'orderbook 005930', 'search ', 'profile 005930', 'index 001', 'cash', 'orders', 'fills',
+    'order-status ', 'available 005930', 'cancel ', 'modify ', '--type', 'condition-search ']) {
+    assert.ok(usage.includes(`kiwoom_gw.py ${cmd}`) || (cmd === '--type' && usage.includes('--type')), `usage lists ${cmd}`);
+  }
+  assert.match(usage, /권한 balance, buy, sell 중 하나/, 'says which permission the order history needs');
+  for (const s of ['filled', 'partial', 'open', 'unknown', 'notFound']) assert.match(usage, new RegExp(`"${s}"`), `explains fill.status ${s}`);
+  assert.match(usage, /order-status[^\n]*(나중에|다시)/, 'order-status is how to confirm later');
+  assert.match(usage, /cancel[\s\S]*미리보기[\s\S]*--confirm/, 'cancel follows preview, approval, --confirm');
+  assert.match(usage, /10초/, 'mentions the duplicate guard');
+
+  const reference = text.split('## 3. 결과 해석')[1];
+  for (const p of ['/api/stocks/search', '/api/stocks/{종목코드}/chart', '/api/stocks/{종목코드}/orderbook', '/api/stocks/{종목코드}/profile',
+    '/api/index/', '/api/cash', '/api/orders/open', '/api/orders/filled', '/api/orders/{주문번호}', '/api/orders/available',
+    '/api/orders/cancel', '/api/orders/modify', 'limit-ioc', 'best-ioc', '"fill"', 'typeName', '409']) {
+    assert.ok(reference.includes(p), `reference mentions ${p}`);
+  }
+
+  const rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0].split('\n- ');
+  assert.match(rules[rules.length - 1], /fill\.status[\s\S]*order-status[\s\S]*cancel/, 'last rule: report fill.status, offer order-status or cancel');
+});
+
+test('the guide has the AI call this server 중계 서버, never relay', async () => {
+  const { app } = setup();
+  const text = await (await app.request('/')).text();
+  const lines = text.split('\n').filter((l) => /relay|릴레이/i.test(l));
+  assert.equal(lines.length, 1, 'relay appears only in the rule that forbids it');
+  assert.match(lines[0], /중계 서버[^\n]*라고/);
+});
+
 test('the combined key page tells the person to paste it into the input Muse already has open', async () => {
   const { store, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });

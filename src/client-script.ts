@@ -16,13 +16,32 @@ export function clientScript(origin: string): string {
 명령 (결과는 JSON 으로 출력):
   python3 kiwoom_gw.py me                          내 이름, 모의/실전, 권한
   python3 kiwoom_gw.py stock 005930                종목 기본정보
+  python3 kiwoom_gw.py chart 005930 day [--count 60] [--date 20261210]
+                                                   차트 (tick, minute, day, week, month, year)
+  python3 kiwoom_gw.py chart 005930 minute 5       5분봉 (minute: 1,3,5,10,15,30,45,60 / tick: 1,3,5,10,30)
+  python3 kiwoom_gw.py orderbook 005930            호가 10단계
+  python3 kiwoom_gw.py search 삼성전자              종목 이름(일부)이나 6자리 코드로 종목 찾기
+  python3 kiwoom_gw.py profile 005930              종목 상장 정보 (시장, 상태, 상장주식수 등)
+  python3 kiwoom_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
+  python3 kiwoom_gw.py index 001 day [--count 60]  업종 지수 차트 (day, minute [단위])
   python3 kiwoom_gw.py balance                     잔고
+  python3 kiwoom_gw.py cash                        예수금
+  python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (buy 또는 sell, 가격)
   python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
   python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
+  python3 kiwoom_gw.py buy 005930 10 [가격] --type limit-ioc|best|best-ioc
+                                                   다른 주문 유형 (limit-ioc 는 가격 필요, best·best-ioc 는 가격 없음)
   python3 kiwoom_gw.py buy 005930 10 --confirm     실제 주문. 사용자가 미리보기를 승인한 뒤에만
   python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm]   매도 (매수와 같은 방식)
+  python3 kiwoom_gw.py orders                      미체결 주문
+  python3 kiwoom_gw.py fills                       오늘 체결된 주문
+  python3 kiwoom_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
+  python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]
+                                                   주문 취소 미리보기 (수량 없거나 0 = 남은 수량 전부)
+  python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]
+                                                   주문 정정 미리보기 (수량 0 = 남은 수량 전부)
   python3 kiwoom_gw.py conditions                  내 조건식 목록 (영웅문4 에서 저장한 것)
-  python3 kiwoom_gw.py search 0                    조건식 seq 로 지금 시점 종목 검색
+  python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색
 
 종료 코드: 0 성공 / 1 서버가 거절 (출력된 error 를 사용자에게 그대로 전함)
            2 사용법이나 비밀 값 문제 / 3 중계 서버 접속 실패
@@ -84,6 +103,15 @@ def _call(method, path, body=None):
         raise GatewayError(0, {"error": "중계 서버에 접속하지 못했습니다: %s" % e})
 
 
+def _q(value):
+    return urllib.parse.quote(str(value), safe="")
+
+
+def _query(pairs):
+    pairs = [(k, str(v)) for k, v in pairs if v is not None]
+    return "?" + urllib.parse.urlencode(pairs) if pairs else ""
+
+
 def me():
     """내 이름, mode(mock=모의투자, real=실전), permissions"""
     return _call("GET", "/me")
@@ -94,13 +122,57 @@ def stock(code):
     return _call("GET", "/stocks/" + urllib.parse.quote(str(code), safe=""))
 
 
+def chart(code, period, unit=None, count=None, date=None):
+    """차트. period: tick, minute, day, week, month, year.
+    unit 은 tick(1,3,5,10,30)·minute(1,3,5,10,15,30,45,60) 에만 (기본 1).
+    count 는 1~500 (기본 60), date 는 기준일 YYYYMMDD (tick 은 안 받음). rows 는 최신 것부터"""
+    return _call("GET", "/stocks/" + _q(code) + "/chart" + _query([("period", period), ("unit", unit), ("count", count), ("date", date)]))
+
+
+def orderbook(code):
+    """호가 10단계: asks(매도호가, 싼 것부터), bids(매수호가, 비싼 것부터)"""
+    return _call("GET", "/stocks/" + _q(code) + "/orderbook")
+
+
+def search_stocks(name):
+    """종목 이름 일부(대소문자 무시)나 6자리 종목코드로 찾기 (최대 20개)"""
+    return _call("GET", "/stocks/search" + _query([("q", name)]))
+
+
+def profile(code):
+    """종목 상장 정보: market, state, auditInfo, listedShares, listedDate, lastPrice, orderWarning"""
+    return _call("GET", "/stocks/" + _q(code) + "/profile")
+
+
+def index(code):
+    """업종 지수 현재가. code: "001"(코스피), "101"(코스닥)"""
+    return _call("GET", "/index/" + _q(code))
+
+
+def index_chart(code, period, unit=None, count=None, date=None):
+    """업종 지수 차트. period: day 또는 minute (minute 은 unit 1,3,5,10,15,30,45,60)"""
+    return _call("GET", "/index/" + _q(code) + "/chart" + _query([("period", period), ("unit", unit), ("count", count), ("date", date)]))
+
+
 def balance():
     """잔고. truncated 가 true 면 보유 종목 목록이 잘린 것"""
     return _call("GET", "/balance")
 
 
-def _order(side, code, qty, price=None, confirm=False):
-    body = {"code": str(code), "qty": int(qty), "type": "market" if price is None else "limit"}
+def cash():
+    """예수금: deposit, d1Deposit, d2Deposit, orderableCash, withdrawable"""
+    return _call("GET", "/cash")
+
+
+def available(code, side, price):
+    """주문가능금액. side 는 "buy" 또는 "sell", price 는 원"""
+    return _call("GET", "/orders/available" + _query([("code", code), ("side", side), ("price", int(price))]))
+
+
+def _order(side, code, qty, price=None, confirm=False, order_type=None):
+    if order_type is None:
+        order_type = "market" if price is None else "limit"
+    body = {"code": str(code), "qty": int(qty), "type": order_type}
     if price is not None:
         body["price"] = int(price)
     if confirm:
@@ -108,16 +180,49 @@ def _order(side, code, qty, price=None, confirm=False):
     return _call("POST", "/orders/" + side, body)
 
 
-def buy(code, qty, price=None, confirm=False):
+def buy(code, qty, price=None, confirm=False, order_type=None):
     """매수. price 가 없으면 시장가, 있으면 지정가(원).
+    order_type 으로 "limit-ioc"(가격 필요), "best", "best-ioc"(가격 없음)도 고를 수 있다.
     confirm=False 면 미리보기만 돌아오고 주문은 나가지 않는다.
-    미리보기를 사용자에게 보여 주고 승인을 받은 뒤에만 같은 값으로 confirm=True 를 보낸다."""
-    return _order("buy", code, qty, price, confirm)
+    미리보기를 사용자에게 보여 주고 승인을 받은 뒤에만 같은 값으로 confirm=True 를 보낸다.
+    접수되면 fill.status 에 체결 확인 결과가 온다 (filled, partial, open, notFound, unknown)."""
+    return _order("buy", code, qty, price, confirm, order_type)
 
 
-def sell(code, qty, price=None, confirm=False):
+def sell(code, qty, price=None, confirm=False, order_type=None):
     """매도. buy() 와 같은 방식 (confirm=False 면 미리보기만)"""
-    return _order("sell", code, qty, price, confirm)
+    return _order("sell", code, qty, price, confirm, order_type)
+
+
+def open_orders():
+    """미체결 주문 전체: {"orders": [...], "truncated"}"""
+    return _call("GET", "/orders/open")
+
+
+def fills():
+    """오늘 체결된 주문 전체: {"orders": [...], "truncated"}"""
+    return _call("GET", "/orders/filled")
+
+
+def order_status(order_no, code):
+    """주문 하나의 상태. status: open(미체결), partial(일부 체결), filled(체결), notFound(오늘 미체결·체결에 없음)"""
+    return _call("GET", "/orders/" + _q(order_no) + _query([("code", code)]))
+
+
+def cancel(order_no, code, qty=0, confirm=False):
+    """주문 취소. qty 0 = 남은 수량 전부. confirm=False 면 미리보기만"""
+    body = {"orderNo": str(order_no), "code": str(code), "qty": int(qty)}
+    if confirm:
+        body["confirm"] = True
+    return _call("POST", "/orders/cancel", body)
+
+
+def modify(order_no, code, qty, price, confirm=False):
+    """주문 정정 (새 가격 price). qty 0 = 남은 수량 전부. confirm=False 면 미리보기만"""
+    body = {"orderNo": str(order_no), "code": str(code), "qty": int(qty), "price": int(price)}
+    if confirm:
+        body["confirm"] = True
+    return _call("POST", "/orders/modify", body)
 
 
 def conditions():
@@ -136,41 +241,115 @@ def _print(obj):
 
 def _warn_if_unknown(body):
     if isinstance(body, dict) and body.get("outcome") == "unknown":
-        sys.stderr.write("주의: 주문 접수 여부를 모릅니다. 다시 주문하지 말고 balance 로 잔고를 먼저 확인한 뒤 사용자에게 물어보세요.\n")
+        sys.stderr.write("주의: 접수 여부를 모릅니다. 다시 보내지 말고 orders(미체결), fills(체결), balance 로 먼저 확인한 뒤 사용자에게 물어보세요.\n")
+
+
+# 옵션 → 쓸 수 있는 명령
+_OPTIONS = {
+    "--confirm": ("buy", "sell", "cancel", "modify"),
+    "--type": ("buy", "sell"),
+    "--count": ("chart", "index"),
+    "--date": ("chart", "index"),
+}
+
+
+def _split_options(argv):
+    """--confirm 과 "--이름 값" 옵션을 떼어 내고 나머지 인자를 돌려준다"""
+    opts = {}
+    rest = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--confirm":
+            opts[a] = True
+        elif a in _OPTIONS:
+            if i + 1 >= len(argv):
+                raise UsageError("%s 다음에 값을 넣으세요." % a)
+            opts[a] = argv[i + 1]
+            i += 1
+        elif a.startswith("--"):
+            raise UsageError("모르는 옵션입니다: %s" % a)
+        else:
+            rest.append(a)
+        i += 1
+    return opts, rest
+
+
+def _ints(values, example):
+    try:
+        return [int(v) for v in values]
+    except ValueError:
+        raise UsageError("수량과 가격은 정수로 넣으세요 (예: %s)." % example)
+
+
+def _run(cmd, rest, opts):
+    confirm = opts.get("--confirm", False)
+    count, date = opts.get("--count"), opts.get("--date")
+    if cmd == "me" and not rest:
+        return me()
+    if cmd == "stock" and len(rest) == 1:
+        return stock(rest[0])
+    if cmd == "chart" and len(rest) in (2, 3):
+        return chart(rest[0], rest[1], rest[2] if len(rest) == 3 else None, count, date)
+    if cmd == "orderbook" and len(rest) == 1:
+        return orderbook(rest[0])
+    if cmd == "search" and rest:
+        name = " ".join(rest)
+        if name.isdigit() and len(name) <= 3:
+            raise UsageError("search 는 종목 이름 검색입니다. 조건식 seq 로 검색하려면 condition-search %s 를 쓰세요." % name)
+        return search_stocks(name)
+    if cmd == "profile" and len(rest) == 1:
+        return profile(rest[0])
+    if cmd == "index" and len(rest) == 1:
+        return index(rest[0])
+    if cmd == "index" and len(rest) in (2, 3):
+        return index_chart(rest[0], rest[1], rest[2] if len(rest) == 3 else None, count, date)
+    if cmd == "balance" and not rest:
+        return balance()
+    if cmd == "cash" and not rest:
+        return cash()
+    if cmd == "available" and len(rest) == 3:
+        (price,) = _ints(rest[2:], "available 005930 buy 75000")
+        return available(rest[0], rest[1], price)
+    if cmd in ("buy", "sell") and len(rest) in (2, 3):
+        nums = _ints(rest[1:], "buy 005930 10 75000")
+        return _order(cmd, rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm, opts.get("--type"))
+    if cmd == "orders" and not rest:
+        return open_orders()
+    if cmd == "fills" and not rest:
+        return fills()
+    if cmd == "order-status" and len(rest) == 2:
+        return order_status(rest[0], rest[1])
+    if cmd == "cancel" and len(rest) in (2, 3):
+        (qty,) = _ints(rest[2:] or ["0"], "cancel 0000123 005930 5")
+        return cancel(rest[0], rest[1], qty, confirm)
+    if cmd == "modify" and len(rest) == 4:
+        qty, price = _ints(rest[2:], "modify 0000123 005930 0 74000")
+        return modify(rest[0], rest[1], qty, price, confirm)
+    if cmd == "conditions" and not rest:
+        return conditions()
+    if cmd == "condition-search" and len(rest) == 1:
+        return condition_search(rest[0])
+    raise UsageError(__doc__)
 
 
 def main(argv):
-    confirm = "--confirm" in argv
-    args = [a for a in argv if a != "--confirm"]
-    cmd, rest = (args[0], args[1:]) if args else ("", [])
     try:
-        if confirm and cmd not in ("buy", "sell"):
-            raise UsageError("--confirm 은 buy, sell 에만 씁니다.")
-        if cmd == "me" and not rest:
-            result = me()
-        elif cmd == "stock" and len(rest) == 1:
-            result = stock(rest[0])
-        elif cmd == "balance" and not rest:
-            result = balance()
-        elif cmd in ("buy", "sell") and len(rest) in (2, 3):
-            try:
-                qty = int(rest[1])
-                price = int(rest[2]) if len(rest) == 3 else None
-            except ValueError:
-                raise UsageError("수량과 가격은 정수로 넣으세요 (예: buy 005930 10 75000).")
-            result = _order(cmd, rest[0], qty, price, confirm)
-        elif cmd == "conditions" and not rest:
-            result = conditions()
-        elif cmd == "search" and len(rest) == 1:
-            result = condition_search(rest[0])
-        else:
-            raise UsageError(__doc__)
+        opts, args = _split_options(argv)
+        cmd, rest = (args[0], args[1:]) if args else ("", [])
+        for name in opts:
+            if cmd not in _OPTIONS[name]:
+                raise UsageError("%s 은 %s 에만 씁니다." % (name, ", ".join(_OPTIONS[name])))
+        result = _run(cmd, rest, opts)
     except UsageError as e:
         sys.stderr.write("%s\n" % e)
         return 2
     except GatewayError as e:
         _print(e.body)
         _warn_if_unknown(e.body)
+        if e.status == 0 and "--confirm" in opts:
+            # 보낸 뒤 응답만 못 받았을 수 있다
+            sys.stderr.write("주의: 중계 서버 응답을 받지 못해 접수됐는지 모릅니다. 다시 보내지 마세요. orders(미체결), fills(체결), balance 로 먼저 확인한 뒤 사용자에게 물어보세요.\n")
         return 3 if e.status == 0 else 1
     _print(result)
     _warn_if_unknown(result)

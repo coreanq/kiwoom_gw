@@ -19,7 +19,9 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'c
   const fake = new FakeKiwoom();
   const client = new KiwoomClient(ENDPOINTS, fake.fetch);
   const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
-  const app = createApp({ store, client, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' } });
+  const app = createApp({
+    store, client, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' }, fillCheckWaitsMs: [0, 0, 0],
+  });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
   const headers = { authorization: `Bearer ${token}.${APP_KEY}.${SECRET}` };
@@ -250,7 +252,8 @@ test('keys, secrets and access tokens never reach logs or the order record', asy
   try {
     fake.reply('/api/dostk/ordr', { body: { return_code: 0, ord_no: '1' } }, new Error('boom'));
     await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
-    await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+    // 수량을 바꿔 이중 주문 막기(409)에 걸리지 않고 키움 오류(boom) 경로까지 가게 한다
+    await post('/api/orders/buy', { code: '005930', qty: 2, type: 'market', confirm: true });
     fake.reply('/api/dostk/stkinfo', new Error('network down'));
     await get('/api/stocks/005930');
   } finally {

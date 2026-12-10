@@ -49,3 +49,10 @@ export function requirePermission(user: User, permission: Permission): void {
     throw new AuthError(403, `이 계정에는 '${permission}' 권한이 없습니다.`);
   }
 }
+
+/** 권한 중 하나라도 있으면 통과 (예: 주문 내역은 잔고·매수·매도 중 하나) */
+export function requireAnyPermission(user: User, permissions: readonly Permission[]): void {
+  if (!permissions.some((p) => user.permissions.includes(p))) {
+    throw new AuthError(403, `이 계정에는 ${permissions.map((p) => `'${p}'`).join(', ')} 권한 중 하나가 필요합니다.`);
+  }
+}

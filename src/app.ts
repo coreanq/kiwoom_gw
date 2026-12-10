@@ -8,13 +8,16 @@
 
 import { readFileSync } from 'node:fs';
 import { Hono, type Context } from 'hono';
-import { authenticate, AuthError, keyFingerprint, requirePermission, type KiwoomCreds } from './auth.ts';
+import { authenticate, AuthError, keyFingerprint, requireAnyPermission, requirePermission, type KiwoomCreds } from './auth.ts';
 import type { OrderLog } from './audit.ts';
 import { clientScript } from './client-script.ts';
 import { guideText } from './guide.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import {
-  accountNumbers, balance, conditionList, conditionSearch, InputError, parseCode, parseOrder, parseSeq, placeOrder, stockInfo, type Ctx,
+  accountNumbers, amendOrder, available, balance, cash, conditionList, conditionSearch, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
+  InputError, kstDate, openOrders, orderbook, orderStatus, parseAmend, parseAvailable, parseChartQuery, parseCode, parseIndexCode, parseOrder, parseOrderNo,
+  parseSearchQuery, parseSeq, placeOrder, searchStocks, STOCK_CHART_PERIODS, stockChart, stockInfo, StockList, stockProfile, type Ctx,
+  type OrderTools,
 } from './operations.ts';
 import { adminPage, inviteCreatedPage, invitePromptPage, inviteRevealPage, messagePage } from './pages.ts';
 import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
@@ -37,6 +40,10 @@ export interface Deps {
   orderLog: OrderLog;
   admin: AdminOptions;
   site: SiteOptions;
+  /** 지금 시각(ms). 테스트에서 바꿔 끼운다 (기본 Date.now) */
+  now?: () => number;
+  /** 매수·매도 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수. 테스트에서는 0 */
+  fillCheckWaitsMs?: number[];
 }
 
 type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string } };
@@ -82,12 +89,18 @@ function parseKiwoomKeys(form: Record<string, unknown>): { appKey: string; secre
 
 const LAST_USED_WRITE_MS = 60_000;
 
+/** 매수·매도 접수 뒤 체결 확인: 보낸 뒤 약 0.3초, 1초, 2.5초에 한 번씩 */
+const FILL_CHECK_WAITS_MS = [300, 700, 1500];
+
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
 const IMAGES = new Map([['kiwoom-simple-auth-qr.png', 'image/png']]);
 const ASSET_DIR = new URL('../assets/', import.meta.url);
 
 export function createApp(deps: Deps) {
   const { store, client, orderLog } = deps;
+  const now = deps.now ?? Date.now;
+  const stockList = new StockList(now);
+  const orderTools: OrderTools = { log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS, recentOrders: new Map() };
   const app = new Hono<Env>();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -229,9 +242,44 @@ export function createApp(deps: Deps) {
     }
   });
 
+  // /stocks/:code 보다 먼저 둔다 ("search" 가 종목코드로 읽히지 않게)
+  api.get('/stocks/search', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await searchStocks(ctx(c), stockList, parseSearchQuery(c.req.query('q'))));
+  });
+
   api.get('/stocks/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
     return c.json(await stockInfo(ctx(c), parseCode(c.req.param('code'))));
+  });
+
+  api.get('/stocks/:code/chart', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    const code = parseCode(c.req.param('code'));
+    const q = parseChartQuery(c.req.query(), STOCK_CHART_PERIODS, kstDate(now()));
+    return c.json(await stockChart(ctx(c), code, q));
+  });
+
+  api.get('/stocks/:code/orderbook', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await orderbook(ctx(c), parseCode(c.req.param('code'))));
+  });
+
+  api.get('/stocks/:code/profile', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await stockProfile(ctx(c), parseCode(c.req.param('code'))));
+  });
+
+  api.get('/index/:code', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await indexInfo(ctx(c), parseIndexCode(c.req.param('code'))));
+  });
+
+  api.get('/index/:code/chart', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    const code = parseIndexCode(c.req.param('code'));
+    const q = parseChartQuery(c.req.query(), INDEX_CHART_PERIODS, kstDate(now()));
+    return c.json(await indexChart(ctx(c), code, q));
   });
 
   api.get('/balance', async (c) => {
@@ -239,14 +287,53 @@ export function createApp(deps: Deps) {
     return c.json(await balance(ctx(c)));
   });
 
+  api.get('/cash', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await cash(ctx(c)));
+  });
+
+  // 주문 내역·상태는 잔고·매수·매도 중 하나만 있어도 본다. 고정 경로를 /orders/:orderNo 보다 먼저 둔다
+  const ORDER_VIEW: Permission[] = ['balance', 'buy', 'sell'];
+
+  api.get('/orders/open', async (c) => {
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
+    return c.json(await openOrders(ctx(c)));
+  });
+
+  api.get('/orders/filled', async (c) => {
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
+    return c.json(await filledOrders(ctx(c)));
+  });
+
+  api.get('/orders/available', async (c) => {
+    const q = parseAvailable(c.req.query());
+    requirePermission(c.get('user'), q.side);
+    return c.json(await available(ctx(c), q));
+  });
+
   for (const side of ['buy', 'sell'] as const) {
     api.post(`/orders/${side}`, async (c) => {
       requirePermission(c.get('user'), side);
       const order = parseOrder(await c.req.json().catch(() => null));
-      const r = await placeOrder(ctx(c), side, order, orderLog);
+      const r = await placeOrder(ctx(c), side, order, orderTools);
       return c.json(r.body, r.status);
     });
   }
+
+  for (const action of ['cancel', 'modify'] as const) {
+    api.post(`/orders/${action}`, async (c) => {
+      requireAnyPermission(c.get('user'), ['buy', 'sell']);
+      const input = parseAmend(action, await c.req.json().catch(() => null));
+      const r = await amendOrder(ctx(c), action, input, orderTools);
+      return c.json(r.body, r.status);
+    });
+  }
+
+  api.get('/orders/:orderNo', async (c) => {
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
+    const orderNo = parseOrderNo(c.req.param('orderNo'));
+    return c.json(await orderStatus(ctx(c), orderNo, parseCode(c.req.query('code') ?? '')));
+  });
 
   api.get('/conditions', async (c) => {
     requirePermission(c.get('user'), 'condition');
