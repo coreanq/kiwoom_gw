@@ -137,7 +137,7 @@ Muse  5주 중 2주 체결(180,000원), 3주 대기 중입니다. 남은 3주를
 | `/api/orders/open`, `/api/orders/filled`, `/api/orders/{orderNo}`, `/api/orders/available` | 미체결, 오늘 체결, 주문 상태, 주문가능금액 |
 | `/api/orders/buy`, `/api/orders/sell`, `/api/orders/cancel`, `/api/orders/modify` | 매수, 매도, 취소, 정정 (미리보기 → confirm) |
 | `/api/conditions`, `/api/conditions/{seq}/search` | 조건검색 |
-| `/img/kiwoom-simple-auth-qr.png` | 안내용 화면 캡처 (영웅문S# 간편인증) |
+| `/img/kiwoom-simple-auth-qr-normal.jpg`, `/img/kiwoom-simple-auth-qr.png` | 안내용 화면 캡처 (영웅문S# 간편인증: 일반 모드, 간편 모드) |
 | `/health` | 상태 확인 |
 
 ## 책임 고지

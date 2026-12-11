@@ -6,7 +6,10 @@ export const KIWOOM_PORTAL = 'https://openapi.kiwoom.com/simpleAuthLoginView';
 /** Muse 커넥터와 보안 저장소 항목에 붙이는 이름 (가이드·초대 화면·사용자 모두 같은 이름을 쓴다) */
 export const CONNECTOR_NAME = 'kiwoom-gw';
 
-/** 영웅문S# 간편인증 화면 캡처 (오른쪽 위 QR 코드 아이콘). Muse 가 사용자에게 보여 줄 수 있게 공개한다 */
+/** 영웅문S# 간편인증 화면 캡처. Muse 가 사용자에게 보여 줄 수 있게 공개한다 */
+/** 일반 모드: 오른쪽 아래 "QR 간편인증" 버튼 */
+export const QR_IMAGE_NORMAL_PATH = '/img/kiwoom-simple-auth-qr-normal.jpg';
+/** 간편 모드: 오른쪽 위 QR 코드 아이콘 */
 export const QR_IMAGE_PATH = '/img/kiwoom-simple-auth-qr.png';
 
 export function guideText(origin: string): string {
@@ -66,10 +69,11 @@ Muse(Meta 의 AI 에이전트)가 키움증권 시세 조회와 주문을 할 �
 
 ### 2단계. 키움 REST API 사용 신청 (PC 에서)
 - PC 브라우저로 ${KIWOOM_PORTAL} 에 들어가 로그인합니다 (공동인증서, 간편인증, ID 중 하나).
-- 간편인증(QR): 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서
-  오른쪽 위 QR 코드 아이콘을 누르고, PC 화면에 뜬 QR 코드를 찍습니다.
+- 간편인증(QR): 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 QR 버튼을 누르고, PC 화면에 뜬 QR 코드를 찍습니다.
   간편인증을 아직 등록하지 않았다면 같은 화면의 "간편인증 등록" 을 먼저 합니다.
-  화면 예시 (사용자에게 이 이미지를 보여 주세요. 빨간 원이 QR 코드 아이콘): ${origin}${QR_IMAGE_PATH}
+  QR 버튼 위치는 앱 화면 모드에 따라 다릅니다. 사용자에게 아래 이미지를 이 순서로 보여 주세요 (빨간 원이 QR 버튼).
+  일반 모드 (오른쪽 아래 "QR 간편인증" 버튼): ${origin}${QR_IMAGE_NORMAL_PATH}
+  간편 모드 (오른쪽 위 QR 코드 아이콘): ${origin}${QR_IMAGE_PATH}
 - 로그인한 뒤 "API 사용신청" 에서 REST API 를 신청하고 앱을 등록해 앱 키(App Key)와 시크릿 키(Secret Key)를 받습니다.
 - 실전과 모의투자 키는 서로 다릅니다. 운영자가 정한 모드에 맞는 키를 받습니다.
 - 계좌가 여러 개라면 Muse 로 쓸 계좌의 키인지 포털에서 확인합니다. 주문은 그 키에 연결된 계좌로 나갑니다.

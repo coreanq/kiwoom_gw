@@ -391,6 +391,27 @@ test('the 간편인증 QR screenshot is served and shown in the guide and on the
   assert.match(prompt, /<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/);
 });
 
+test('the 일반 모드 간편인증 screenshot is served and shown before the 간편 모드 one', async () => {
+  const { store, app } = setup();
+  const r = await app.request('/img/kiwoom-simple-auth-qr-normal.jpg');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  const jpg = new Uint8Array(await r.arrayBuffer());
+  assert.deepEqual([...jpg.slice(0, 3)], [0xff, 0xd8, 0xff], 'JPEG bytes');
+
+  const guide = await (await app.request('/')).text();
+  const gNormal = guide.indexOf(`${ORIGIN}/img/kiwoom-simple-auth-qr-normal.jpg`);
+  assert.ok(gNormal >= 0, 'guide links the 일반 모드 screenshot');
+  assert.ok(gNormal < guide.indexOf(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide shows 일반 모드 first');
+  assert.match(guide, /오른쪽 아래[^\n]*QR 간편인증/, 'guide says where the 일반 모드 button is');
+
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const prompt = await (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
+  const pNormal = prompt.search(/<img [^>]*src="\/img\/kiwoom-simple-auth-qr-normal\.jpg"/);
+  assert.ok(pNormal >= 0, 'invite page shows the 일반 모드 screenshot');
+  assert.ok(pNormal < prompt.search(/<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/), 'invite page shows 일반 모드 first');
+});
+
 test('invite pages tell the person to set up Muse themselves', async () => {
   const { store, app, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });

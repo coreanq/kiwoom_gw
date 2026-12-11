@@ -3,7 +3,7 @@
  */
 
 import type { OrderEntry } from './audit.ts';
-import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_PATH } from './guide.ts';
+import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
 import { ORDER_TYPES } from './operations.ts';
 import { PERMISSIONS, type Permission, type User } from './store.ts';
 
@@ -222,8 +222,10 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
 <ol class="steps">
 <li><strong>PC 에서 키움 포털에 로그인합니다.</strong>
 <p><a href="${KIWOOM_PORTAL}">${KIWOOM_PORTAL}</a></p>
-<p>간편인증(QR)은 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 오른쪽 위 QR 코드 아이콘을 눌러, PC 화면의 QR 을 찍습니다. 간편인증을 등록하지 않았다면 "간편인증 등록"부터 합니다.</p>
-<figure><img src="${QR_IMAGE_PATH}" width="585" height="684" alt="영웅문S# 간편인증 화면. 오른쪽 위 QR 코드 아이콘에 빨간 원이 그려져 있습니다."><figcaption>빨간 원이 QR 코드 아이콘입니다.</figcaption></figure></li>
+<p>간편인증(QR)은 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 QR 버튼을 눌러, PC 화면의 QR 을 찍습니다. 간편인증을 등록하지 않았다면 "간편인증 등록"부터 합니다.</p>
+<p>QR 버튼 위치는 앱 화면 모드에 따라 다릅니다.</p>
+<figure><img src="${QR_IMAGE_NORMAL_PATH}" width="480" height="981" alt="영웅문S# 일반 모드 간편인증 화면. 오른쪽 아래 QR 간편인증 버튼에 빨간 원이 그려져 있습니다."><figcaption>일반 모드: 오른쪽 아래 "QR 간편인증" 버튼</figcaption></figure>
+<figure><img src="${QR_IMAGE_PATH}" width="585" height="684" alt="영웅문S# 간편 모드 간편인증 화면. 오른쪽 위 QR 코드 아이콘에 빨간 원이 그려져 있습니다."><figcaption>간편 모드: 오른쪽 위 QR 코드 아이콘</figcaption></figure></li>
 <li><strong>"API 사용신청"에서 REST API 를 신청하고 앱을 등록합니다.</strong>
 <p>${mode} 앱 키와 시크릿 키를 받습니다. 실전투자와 모의투자 키는 서로 다릅니다.</p></li>
 <li><strong>앱의 허용 IP 에 이 서버 IP 를 넣습니다.</strong>

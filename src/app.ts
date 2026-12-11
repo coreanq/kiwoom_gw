@@ -93,7 +93,10 @@ const LAST_USED_WRITE_MS = 60_000;
 const FILL_CHECK_WAITS_MS = [300, 700, 1500];
 
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
-const IMAGES = new Map([['kiwoom-simple-auth-qr.png', 'image/png']]);
+const IMAGES = new Map([
+  ['kiwoom-simple-auth-qr.png', 'image/png'],
+  ['kiwoom-simple-auth-qr-normal.jpg', 'image/jpeg'],
+]);
 const ASSET_DIR = new URL('../assets/', import.meta.url);
 
 export function createApp(deps: Deps) {
