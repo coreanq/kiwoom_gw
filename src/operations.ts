@@ -766,6 +766,12 @@ export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInpu
 
 const ORDR = '/api/dostk/ordr';
 
+/** 비었거나 "0000000" 처럼 0 뿐이면 true (취소된 예약의 주문번호) */
+const isAllZero = (v: unknown) => /^0*$/.test(str(v));
+
+/** 시장가 예약은 가격 칸이 0 으로 온다. 가격이 없다는 뜻이라 null */
+const zeroToNull = (n: number | null) => (n === 0 ? null : n);
+
 /** 예약 내역 한 줄. 미처리 내역(kt03318)과 날짜별 내역(kt03317, daily)은 칸이 조금 다르다 */
 function reservationRow(r: Row, daily: boolean) {
   const sideName = str(r.slby_tp_nm);
@@ -780,22 +786,24 @@ function reservationRow(r: Row, daily: boolean) {
     code: stripPrefix(r.stk_cd),
     name: str(r.stk_nm),
     qty: num(r.orig_ord_qty),
-    price: price(daily ? r.ord_uv : r.orig_ord_uv),
+    price: zeroToNull(price(daily ? r.ord_uv : r.orig_ord_uv)),
     typeName: str(r.trde_tp_nm),
     filledQty: num(r.accm_cntr_qty),
     status: str(r.proc_cntn),
-    orderNo: daily ? str(r.ord_no) || null : null,
+    orderNo: daily && !isAllZero(r.ord_no) ? str(r.ord_no) : null,
   };
 }
 
 /**
- * 예약 내역. 날짜가 없으면 아직 주문으로 안 나간 예약(kt03318 미처리), 있으면 그날을 주문일로 한 예약 전체(kt03317).
- * 키움 호출 한도가 초당 1회라 gate 로 줄을 세운다
+ * 예약 내역. 날짜가 없으면 오늘(today) 등록한 예약 중 아직 주문으로 안 나간 것(kt03318 미처리),
+ * registered 를 주면 그 등록일의 같은 내역(예전에 등록한 예약을 취소하려고 볼 때),
+ * date 를 주면 그날을 주문일로 한 예약 전체(kt03317). 키움 호출 한도가 초당 1회라 gate 로 줄을 세운다
  */
-export async function reservations(ctx: Ctx, gate: TrGate, date: string | null) {
+export async function reservations(ctx: Ctx, gate: TrGate, date: string | null, today: string, registered: string | null = null) {
+  if (date !== null && registered !== null) throw new InputError('date(주문일)와 registered(등록일)는 같이 쓸 수 없습니다. 하나만 넣으세요.');
   const apiId = date ? 'kt03317' : 'kt03318';
-  // base_dt_tp 0 = 주문전송일 기준, qry_tp 1 = 미처리, rsrv_ord_tp 0 = 전체
-  const body = date ? { ord_dt: date, rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' } : { base_dt_tp: '0', qry_tp: '1', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
+  // base_dt_tp 1 = 예약등록일 기준, qry_tp 1 = 미처리, rsrv_ord_tp 0 = 전체
+  const body = date ? { ord_dt: date, rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' } : { base_dt_tp: '1', base_dt: registered ?? today, qry_tp: '1', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
   const { rows, truncated } = await gate.run(`${ctx.user.id}|${apiId}`, () => pagedRows(ctx, apiId, ORDR, body, 'result_list', { maxPages: 1 }));
   return { date, reservations: rows.map((r) => reservationRow(r, date !== null)), truncated };
 }
@@ -809,8 +817,9 @@ export function parseReservation(body: unknown): OrderInput {
   return order;
 }
 
-const RESERVE_PREVIEW_MSG = '아직 예약하지 않았습니다. 예약은 다음 거래일 장 시작 전(KRX 08:20)에 실제 주문으로 나가고, 그때 잔고·주문가능금액을 확인해 '
-  + '거부될 수 있습니다 (예약 받는 시간 16:00~다음 거래일 07:30). 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 예약됩니다.';
+const RESERVE_PREVIEW_MSG = '아직 예약하지 않았습니다. 키움은 예약을 16:00~다음 거래일 07:30 에 받고, 받은 뒤 처음 열리는 장 시작 전(08:20 무렵)에 주문으로 보냅니다. '
+  + '거래일 07:30 전에 넣으면 그날 아침에 나갑니다. 주문으로 나갈 때 잔고·주문가능금액을 확인해 거부될 수 있습니다. '
+  + '사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 예약됩니다.';
 const RESERVE_UNKNOWN_MSG = '키움 응답을 받지 못해 예약이 접수됐는지 알 수 없습니다. 다시 보내지 말고, reserved 로 예약 내역을 먼저 확인한 뒤 사용자에게 물어보세요.';
 const RESERVE_DUPLICATE_MSG = '같은 예약(종목·수량·유형·가격)을 10초 안에 다시 보내서 막았습니다. 키움에는 보내지 않았습니다. '
   + '앞 예약이 들어갔는지 reserved 로 먼저 확인하고, 정말 한 번 더 예약하려면 사용자에게 확인받은 뒤 잠시 후 다시 보내세요.';
@@ -876,16 +885,37 @@ export function parseReserveCancel(body: unknown): ReserveCancelInput {
 
 const RESERVE_CANCEL_UNKNOWN_MSG = '키움 응답을 받지 못해 예약 취소가 접수됐는지 알 수 없습니다. 다시 보내지 말고, reserved 로 예약 내역을 먼저 확인한 뒤 사용자에게 물어보세요.';
 
-/** 예약 취소 (kt03313). 취소와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다 */
-export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, tools: OrderTools) {
+/**
+ * 예약 취소 (kt03313). 취소와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다.
+ * 미리보기에서는 사용자가 무엇을 취소하는지 알 수 있게 그 등록일의 예약 목록(kt03318)에서 이 예약을 찾아 보여 준다 (읽기만).
+ * 목록 조회가 실패해도 미리보기는 돌려준다 (reservation null, lookupError)
+ */
+export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, tools: OrderTools, gate: TrGate) {
   const summary = { action: 'cancel', seq: input.seq, registeredDate: input.registeredDate, orderDate: input.orderDate, kind: input.kind, mode: ctx.user.mode };
   if (!input.confirm) {
+    const body = { base_dt_tp: '1', base_dt: input.registeredDate, qry_tp: '0', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
+    let rows: Row[] = [];
+    let lookupError: string | null = null;
+    try {
+      ({ rows } = await gate.run(`${ctx.user.id}|kt03318`, () => pagedRows(ctx, 'kt03318', ORDR, body, 'result_list', { maxPages: 1 })));
+    } catch (e) {
+      // 목록 조회는 보여 주기용이다. 실패해도 미리보기는 줘야 한다 (요청 자체의 중단은 삼키지 않는다)
+      if (e instanceof Error && e.name === 'AbortError') throw e;
+      lookupError = e instanceof Error ? e.message : String(e);
+    }
+    const found = rows.find((r) => Number(str(r.rgst_seq)) === Number(input.seq));
+    const row = found ? reservationRow(found, false) : null;
     return {
       status: 200 as const,
       body: {
         preview: true,
         order: summary,
-        message: '아직 예약을 취소하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 취소됩니다.',
+        reservation: row && { code: row.code, name: row.name, side: row.side, qty: row.qty, price: row.price, status: row.status },
+        ...(lookupError === null ? {} : { lookupError }),
+        message: (lookupError !== null
+          ? '예약 목록을 조회하지 못해 취소할 예약을 확인하지 못했습니다. 사용자에게 번호와 등록일을 직접 확인받으세요. '
+          : row ? '' : `등록일 ${input.registeredDate} 목록에서 이 예약을 찾지 못했습니다. 번호와 등록일을 다시 확인하세요. `)
+          + '아직 예약을 취소하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 취소됩니다.',
       },
     };
   }

@@ -454,10 +454,10 @@ export function createApp(deps: Deps) {
     });
   }
 
-  // 예약주문: 조회는 잔고 권한, 예약 매수·매도는 매수·매도 권한, 예약 취소는 둘 중 하나
+  // 예약주문: 조회는 다른 주문 조회처럼 잔고·매수·매도 중 하나, 예약 매수·매도는 매수·매도 권한, 예약 취소는 둘 중 하나
   api.get('/reservations', async (c) => {
-    requirePermission(c.get('user'), 'balance');
-    return c.json(await reservations(ctx(c), slowTrs, dateParam(c.req.query('date'), 'date')));
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
+    return c.json(await reservations(ctx(c), slowTrs, dateParam(c.req.query('date'), 'date'), kstDate(now()), dateParam(c.req.query('registered'), 'registered')));
   });
 
   for (const side of ['buy', 'sell'] as const) {
@@ -472,7 +472,7 @@ export function createApp(deps: Deps) {
   api.post('/reservations/cancel', async (c) => {
     requireAnyPermission(c.get('user'), ['buy', 'sell']);
     const input = parseReserveCancel(await c.req.json().catch(() => null));
-    const r = await cancelReservation(ctx(c), input, orderTools);
+    const r = await cancelReservation(ctx(c), input, orderTools, slowTrs);
     return c.json(r.body, r.status);
   });
 

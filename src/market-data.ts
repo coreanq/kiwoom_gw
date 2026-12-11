@@ -97,8 +97,8 @@ export async function marketInvestors(ctx: Ctx, q: Query) {
     investor, market,
     rows: rows.map((r) => ({
       code: stripPrefix(r.stk_cd), name: str(r.stk_nm), price: price(r.cur_prc), change: num(r.pred_pre), changeRate: num(r.flu_rt),
-      volume: num(r.acc_trde_qty), netAmount: num(r.netprps_amt), buyAmount: num(r.buy_amt), sellAmount: num(r.sell_amt),
-      netQty: num(r.netprps_qty), buyQty: num(r.buy_qty), sellQty: num(r.sell_qty),
+      volume: num(r.acc_trde_qty), netAmount: num(r.netprps_amt), buyAmount: num(r.buy_amt), sellAmount: price(r.sell_amt),
+      netQty: num(r.netprps_qty), buyQty: num(r.buy_qty), sellQty: price(r.sell_qty),
     })),
     truncated,
   };
@@ -279,6 +279,7 @@ const RANKINGS: Record<string, RankKind> = {
     row: (r) => ({
       ...base(r), code: stripSuffix(r.stk_cd), volume: num(r.trde_qty), strength: num(r.cntr_str), volumeVsPrevDay: num(r.pred_rt), amount: num(r.trde_prica),
     }),
+    unit: '거래대금 백만원',
   },
   foreign: foreignInstitution('for'),
   institution: foreignInstitution('orgn'),
@@ -286,7 +287,7 @@ const RANKINGS: Record<string, RankKind> = {
     apiId: 'ka10065', path: RKINFO, listKey: 'opmr_invsr_trde_upper', markets: ALL_MARKETS, defaultMarket: 'all', directional: true,
     // trde_tp 1 순매수, 2 순매도. amt_qty_tp 1 = 금액(백만원)
     body: (m, d, investor) => ({ trde_tp: d === 'up' ? '1' : '2', mrkt_tp: m, orgn_tp: RANK_INVESTORS[investor], amt_qty_tp: '1' }),
-    row: (r) => ({ code: stripPrefix(r.stk_cd), name: str(r.stk_nm), sellAmount: num(r.sel_qty), buyAmount: num(r.buy_qty), netAmount: num(r.netslmt) }),
+    row: (r) => ({ code: stripPrefix(r.stk_cd), name: str(r.stk_nm), sellAmount: price(r.sel_qty), buyAmount: num(r.buy_qty), netAmount: num(r.netslmt) }),
     unit: '백만원',
   },
   streak: {
@@ -582,6 +583,6 @@ export function parseNewsId(raw: string): string {
 /** 뉴스 본문 (ka07021). 본문은 키움이 준 그대로 (HTML 일 수 있음) */
 export async function newsDetail(ctx: Ctx, gate: TrGate, id: string) {
   const [, ssil, nwck, nwgbcd, ngbcd] = NEWS_ID_RE.exec(id)!;
-  const { data: d } = await gate.run(`${ctx.user.id}|ka07021`, () => call(ctx, 'ka07021', NEWS, { ssil, nwck, nwgbcd, ngbcd }));
+  const { data: d } = await gate.run(`${ctx.user.id}|ka07021`, () => call(ctx, 'ka07021', NEWS, { dsgb: 'Y', ssil, nwck, nwgbcd, ngbcd }));
   return { id, title: str(d.nwobj), press: str(d.nwissr), code: str(d.stk_cd), stockName: str(d.hnam), body: str(d.nwbdy) };
 }

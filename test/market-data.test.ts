@@ -121,13 +121,13 @@ test('market investors calls ka10063 for one investor group across the market', 
   const { get, fake } = setup();
   fake.reply('/api/dostk/mrkcond', ok({ opmr_invsr_trde: [{
     stk_cd: '005930', stk_nm: '삼성전자', cur_prc: '-64000', pre_sig: '5', pred_pre: '-100', flu_rt: '-0.16', acc_trde_qty: '100',
-    netprps_amt: '+500', buy_amt: '+800', sell_amt: '--300', netprps_qty: '+1083000', buy_qty: '+1113000', sell_qty: '--30000',
+    netprps_amt: '+500', buy_amt: '+800', sell_amt: '--300', netprps_qty: '-1083000', buy_qty: '+1113000', sell_qty: '--30000',
   }] }));
   const body = await json(await get('/api/market/investors?investor=institution&market=kosdaq'));
   assert.equal(body.investor, 'institution');
   assert.deepEqual(body.rows[0], {
     code: '005930', name: '삼성전자', price: 64000, change: -100, changeRate: -0.16, volume: 100,
-    netAmount: 500, buyAmount: 800, sellAmount: -300, netQty: 1083000, buyQty: 1113000, sellQty: -30000,
+    netAmount: 500, buyAmount: 800, sellAmount: 300, netQty: -1083000, buyQty: 1113000, sellQty: 30000, // 매도는 크기만, 순매수는 부호 그대로
   });
   const [sent] = fake.apiCalls();
   assert.equal(sent.headers['api-id'], 'ka10063');
@@ -285,6 +285,7 @@ test('after-market ranking (ka11310) strips the _AL suffix from codes', async ()
   fake.reply('/api/dostk/rkinfo', ok({ result_list: [{ rank: '1', stk_cd: '161000_AL', stk_nm: '애경케미칼', cur_prc: '+12180', pred_pre_sig: '2', pred_pre: '+230',
     flu_rt: '+1.92', sel_req: '5193', buy_req: '12865', trde_qty: '171203', cntr_str: '69.12', pred_rt: '+100.43', trde_prica: '2089' }] }));
   const body = await json(await get('/api/rankings/after-market'));
+  assert.equal(body.unit, '거래대금 백만원');
   assert.deepEqual(body.rows[0], {
     rank: 1, code: '161000', name: '애경케미칼', price: 12180, change: 230, changeRate: 1.92, volume: 171203, strength: 69.12, volumeVsPrevDay: 100.43, amount: 2089,
   });
@@ -320,7 +321,7 @@ test('investor and streak ranking rows', async () => {
     tot_cont_nettrde_qty: '+174', tot_cont_netprps_amt: '+48' }] }));
   const investor = await json(await get('/api/rankings/investor?investor=foreign'));
   assert.equal(investor.investor, 'foreign');
-  assert.deepEqual(investor.rows, [{ rank: 1, code: '005930', name: '삼성전자', sellAmount: -39420, buyAmount: 73452, netAmount: 34033 }]);
+  assert.deepEqual(investor.rows, [{ rank: 1, code: '005930', name: '삼성전자', sellAmount: 39420, buyAmount: 73452, netAmount: 34033 }]);
   const streak = await json(await get('/api/rankings/streak'));
   assert.equal(streak.market, 'kospi');
   assert.deepEqual(streak.rows, [{
@@ -547,7 +548,8 @@ test('news detail calls ka07021 with the four parts of the id', async () => {
   const body = await json(await get('/api/news/20261117-00083000-24-02'));
   assert.deepEqual(body, { id: '20261117-00083000-24-02', title: '', press: '', code: '', stockName: '', body: '<p>본문</p>' });
   assert.equal(fake.apiCalls()[0].headers['api-id'], 'ka07021');
-  assert.deepEqual(fake.apiCalls()[0].body, { ssil: '20261117', nwck: '00083000', nwgbcd: '24', ngbcd: '02' });
+  // dsgb Y = 상세조회 (비우면 내용만 와서 제목·언론사·종목이 빈다)
+  assert.deepEqual(fake.apiCalls()[0].body, { dsgb: 'Y', ssil: '20261117', nwck: '00083000', nwgbcd: '24', ngbcd: '02' });
   await refused(get, '/api/news/not-an-id');
   // 키움 검색어 한도 40byte: 한글 20자·영문 40자까지
   await refused(get, `/api/news?q=${encodeURIComponent('가'.repeat(21))}`);

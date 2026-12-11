@@ -82,14 +82,14 @@ test('history calls kt00015 for a period and type, newest first', async () => {
   const row = {
     trde_dt: '20241121', trde_no: '000000001', rmrk_nm: '장내매도', crd_deal_tp_nm: '보통매매', exct_amt: '000000000056798', loan_amt_rpya: '000000000000000',
     entra_remn: '000000994658290', trde_kind_nm: '매매', stk_nm: '삼성전자', trde_amt: '000000000056900', trde_agri_tax: '000000000000102',
-    io_tp_nm: '장내매도', stk_cd: 'A005930', trde_qty_jwa_cnt: '1', cmsn: '000000000000000', proc_tm: '08:12:35', trde_unit: '56,900', cntr_dt: '20241119',
+    io_tp_nm: '장내매도', stk_cd: 'A005930', trde_qty_jwa_cnt: '1,200', cmsn: '000000000000000', proc_tm: '08:12:35', trde_unit: '56,900', cntr_dt: '20241119',
   };
   for (let i = 0; i < 3; i += 1) fake.reply('/api/dostk/acnt', ok({ trst_ovrl_trde_prps_array: [row] }));
   const body = await json(await get('/api/history?from=20241101&to=20241125&type=sell'));
   assert.deepEqual(body, {
     from: '20241101', to: '20241125', type: 'sell',
     rows: [{
-      date: '20241121', tradeNo: '000000001', description: '장내매도', kind: '매매', code: '005930', name: '삼성전자', qty: 1, unitPrice: 56900,
+      date: '20241121', tradeNo: '000000001', description: '장내매도', kind: '매매', code: '005930', name: '삼성전자', qty: 1200, unitPrice: 56900,
       amount: 56900, fee: 0, tax: 102, settlement: 56798, cashBalance: 994658290, fillDate: '20241119', time: '081235',
     }],
     truncated: false,
@@ -119,9 +119,9 @@ const pnlTotals = { tot_buy_amt: '0', tot_sell_amt: '474600', rlzt_pl: '179419',
 const stockPnl = { stk_nm: '삼성전자', cntr_qty: '1', buy_uv: '97602.96', cntr_pric: '158200', tdy_sel_pl: '59813.04', pl_rt: '+61.28', stk_cd: 'A005930',
   tdy_trde_cmsn: '500', tdy_trde_tax: '284' };
 
-test('pnl for one day: ka10074 totals and daily rows, then ka10072 per stock', async () => {
+test('pnl for one day: ka10074 totals and daily rows, then ka10073 per stock with strt_dt = end_dt', async () => {
   const { get, fake } = setup();
-  fake.reply('/api/dostk/acnt', ok(pnlTotals), ok({ dt_stk_div_rlzt_pl: [stockPnl] }));
+  fake.reply('/api/dostk/acnt', ok(pnlTotals), ok({ dt_stk_rlzt_pl: [{ ...stockPnl, dt: '20241128' }] }));
   const body = await json(await get('/api/pnl?from=20241128&to=20241128'));
   assert.deepEqual(body, {
     from: '20241128', to: '20241128',
@@ -132,18 +132,33 @@ test('pnl for one day: ka10074 totals and daily rows, then ka10072 per stock', a
   });
   assert.deepEqual(fake.apiCalls().map((c) => [c.headers['api-id'], c.body]), [
     ['ka10074', { strt_dt: '20241128', end_dt: '20241128' }],
-    ['ka10072', { strt_dt: '20241128' }],
+    ['ka10073', { strt_dt: '20241128', end_dt: '20241128' }],
   ]);
 });
 
-test('pnl for a period uses ka10073 per stock and day; a stock code narrows it', async () => {
+test('pnl for a period uses ka10073 per stock and day', async () => {
   const { get, fake } = setup();
   fake.reply('/api/dostk/acnt', ok(pnlTotals), ok({ dt_stk_rlzt_pl: [{ ...stockPnl, dt: '20241127' }] }));
-  const body = await json(await get('/api/pnl?from=20241101&code=005930'));
+  const body = await json(await get('/api/pnl?from=20241101'));
   assert.equal(body.to, TODAY);
   assert.equal(body.stocks[0].date, '20241127');
+  assert.notEqual(body.totals, null);
   assert.deepEqual(fake.apiCalls().map((c) => [c.headers['api-id'], c.body]), [
     ['ka10074', { strt_dt: '20241101', end_dt: TODAY }],
+    ['ka10073', { strt_dt: '20241101', end_dt: TODAY }],
+  ]);
+});
+
+test('pnl with a stock code returns only that stock: no account-wide totals or days, and says so', async () => {
+  const { get, fake } = setup();
+  fake.reply('/api/dostk/acnt', ok({ dt_stk_rlzt_pl: [{ ...stockPnl, dt: '20241127' }] }));
+  const body = await json(await get('/api/pnl?from=20241101&code=005930'));
+  assert.equal(body.totals, null);
+  assert.equal(body.days, null);
+  assert.equal(body.note, '종목을 정하면 계좌 전체 합계(totals, days)는 빼고 그 종목(stocks)만 돌려줍니다.');
+  assert.equal(body.stocks.length, 1);
+  assert.equal(body.stocks[0].code, '005930');
+  assert.deepEqual(fake.apiCalls().map((c) => [c.headers['api-id'], c.body]), [
     ['ka10073', { stk_cd: '005930', strt_dt: '20241101', end_dt: TODAY }],
   ]);
 });

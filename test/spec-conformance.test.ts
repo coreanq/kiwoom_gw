@@ -139,8 +139,10 @@ const DRIVES: Drive[] = [
   { path: '/api/journal?date=20261201' },
   { path: '/api/reservations' },
   { path: '/api/reservations?date=20261211' },
+  { path: '/api/reservations?registered=20261209' },
   { method: 'POST', path: '/api/reservations/buy', body: { code: '005930', qty: 1, type: 'limit', price: 75000, confirm: true } },
   { method: 'POST', path: '/api/reservations/sell', body: { code: '005930', qty: 1, type: 'market', confirm: true } },
+  { method: 'POST', path: '/api/reservations/cancel', body: { seq: '0000003', registeredDate: '20261211', orderDate: '20261211' } },
   { method: 'POST', path: '/api/reservations/cancel', body: { seq: '0000003', registeredDate: '20261211', orderDate: '20261211', confirm: true } },
 ];
 

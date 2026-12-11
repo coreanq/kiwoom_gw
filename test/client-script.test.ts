@@ -191,6 +191,36 @@ test('the client has a function and a usage line for every added command', async
   assert.ok(!py.includes('`'), 'no backticks in the Python source');
 });
 
+test('the client describes reserved as today\'s registrations and the reservation timing as Kiwoom takes it', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  assert.match(py, /reserved \[주문일\][^\n]*오늘 등록한 예약/, 'usage line');
+  assert.match(py, /def reserved\([^\n]*\n\s+"""[^\n]*오늘 등록한 예약/, 'docstring');
+  assert.match(py, /def reserve_buy\([\s\S]*?07:30 전에 넣으면 그날 아침/, 'reserve_buy docstring');
+  assert.ok(!py.includes('다음 거래일 장 시작 전에 주문으로 나감'), 'the old "next trading day" wording is gone');
+});
+
+test('the client passes reserved --registered through and refuses it with an order date or on other commands', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, fake, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    fake.reply('/api/dostk/ordr', { body: { return_code: 0, return_msg: '', result_list: [] } });
+    const r = await run(['reserved', '--registered', '20261209'], cred);
+    assert.equal(r.code, 0, r.err);
+    const sent = fake.apiCalls().at(-1)!;
+    assert.equal(sent.headers['api-id'], 'kt03318');
+    assert.equal(sent.body.base_dt, '20261209');
+    const before = fake.apiCalls().length;
+    for (const args of [['reserved', '20261211', '--registered', '20261209'], ['reserved', '--registered'], ['balance', '--registered', '20261209']]) {
+      assert.equal((await run(args, cred)).code, 2, args.join(' '));
+    }
+    assert.equal(fake.apiCalls().length, before, 'refused before calling the server');
+  } finally {
+    close();
+  }
+});
+
 test('the client runs the added commands with their options', { skip: python ? false : 'python not installed' }, async () => {
   const { dir, app, fake, token } = setup();
   const { run, close } = await startClient(app, dir);

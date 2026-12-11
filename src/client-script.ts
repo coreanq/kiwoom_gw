@@ -59,7 +59,9 @@ export function clientScript(origin: string): string {
                                                    실현손익 (합계, 일별, 종목별)
   python3 kiwoom_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세
   python3 kiwoom_gw.py journal [20261120]          매매일지 (기본 오늘)
-  python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (없으면 아직 안 나간 예약)
+  python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (주문일 없으면 오늘 등록한 예약)
+  python3 kiwoom_gw.py reserved --registered 20261209
+                                                   그 등록일에 등록한 예약 (예전에 넣은 예약을 취소하려고 seq, registeredDate 를 볼 때)
   python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (buy 또는 sell, 가격)
   python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
   python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
@@ -302,7 +304,7 @@ def history(start, end=None, kind=None):
 
 
 def pnl(start, end=None, code=None):
-    """실현손익: totals, days(일별), stocks(종목별). code 를 주면 종목별을 그 종목만"""
+    """실현손익: totals, days(일별), stocks(종목별). code 를 주면 그 종목의 stocks 만 오고 totals, days 는 null"""
     return _call("GET", "/pnl" + _query([("from", start), ("to", end), ("code", code)]))
 
 
@@ -316,9 +318,10 @@ def journal(date=None):
     return _call("GET", "/journal" + _query([("date", date)]))
 
 
-def reserved(date=None):
-    """예약주문 내역. date(주문일) 없으면 아직 주문으로 안 나간 예약"""
-    return _call("GET", "/reservations" + _query([("date", date)]))
+def reserved(date=None, registered=None):
+    """예약주문 내역. date(주문일) 없으면 오늘 등록한 예약 (아직 주문으로 안 나간 것). date 를 주면 그날 주문으로 나간 예약 전체.
+    registered(등록일)를 주면 그날 등록한 예약 (예전에 넣은 예약을 취소할 때 seq, registeredDate 를 얻는다). date 와 같이는 못 쓴다"""
+    return _call("GET", "/reservations" + _query([("date", date), ("registered", registered)]))
 
 
 def available(code, side, price):
@@ -392,7 +395,8 @@ def _reserve(side, code, qty, price=None, confirm=False):
 
 
 def reserve_buy(code, qty, price=None, confirm=False):
-    """예약 매수 (다음 거래일 장 시작 전에 주문으로 나감). price 가 없으면 시장가, 있으면 지정가.
+    """예약 매수. 키움은 예약을 16:00~다음 거래일 07:30 에 받고, 받은 뒤 처음 열리는 장 시작 전(08:20 무렵)에 주문으로 보낸다.
+    거래일 07:30 전에 넣으면 그날 아침에 나간다. price 가 없으면 시장가, 있으면 지정가.
     confirm=False 면 미리보기만. 접수되면 seq(예약번호)와 registeredDate 가 온다"""
     return _reserve("buy", code, qty, price, confirm)
 
@@ -403,7 +407,8 @@ def reserve_sell(code, qty, price=None, confirm=False):
 
 
 def reserve_cancel(seq, registered_date, order_date, kind="1", confirm=False):
-    """예약 취소. 값은 reserved() 결과의 seq, registeredDate, orderDate, kind 를 그대로. confirm=False 면 미리보기만"""
+    """예약 취소. 값은 reserved() 결과의 seq, registeredDate, orderDate, kind 를 그대로.
+    confirm=False 면 미리보기만 (reservation 에 취소할 예약의 종목·수량·가격·상태가 온다)"""
     body = {"seq": str(seq), "registeredDate": str(registered_date), "orderDate": str(order_date), "kind": str(kind)}
     if confirm:
         body["confirm"] = True
@@ -447,6 +452,7 @@ _OPTIONS = {
     "--code": ("themes", "news", "pnl"),
     "--days": ("themes", "theme"),
     "--press": ("news",),
+    "--registered": ("reserved",),
 }
 
 
@@ -550,7 +556,9 @@ def _run(cmd, rest, opts):
     if cmd == "journal" and len(rest) <= 1:
         return journal(rest[0] if rest else None)
     if cmd == "reserved" and len(rest) <= 1:
-        return reserved(rest[0] if rest else None)
+        if rest and "--registered" in opts:
+            raise UsageError("reserved 는 주문일과 --registered 를 같이 못 씁니다. 하나만 넣으세요.")
+        return reserved(rest[0] if rest else None, opts.get("--registered"))
     if cmd == "available" and len(rest) == 3:
         (price,) = _ints(rest[2:], "available 005930 buy 75000")
         return available(rest[0], rest[1], price)

@@ -1,5 +1,5 @@
 /**
- * 계좌 내역 조회: 지난 날짜 체결(kt00009), 위탁종합거래내역(kt00015), 실현손익(ka10072·73·74·77), 매매일지(ka10170).
+ * 계좌 내역 조회: 지난 날짜 체결(kt00009), 위탁종합거래내역(kt00015), 실현손익(ka10073·74·77), 매매일지(ka10170).
  * 모두 읽기만 한다. 금액 단위는 원.
  */
 
@@ -48,7 +48,7 @@ export async function history(ctx: Ctx, q: Query, today: string) {
     from, to, type,
     rows: rows.map((r) => ({
       date: str(r.trde_dt), tradeNo: str(r.trde_no), description: str(r.rmrk_nm), kind: str(r.trde_kind_nm),
-      code: stripPrefix(r.stk_cd), name: str(r.stk_nm), qty: num(r.trde_qty_jwa_cnt), unitPrice: num(str(r.trde_unit).replace(/,/g, '')),
+      code: stripPrefix(r.stk_cd), name: str(r.stk_nm), qty: num(str(r.trde_qty_jwa_cnt).replace(/,/g, '')), unitPrice: num(str(r.trde_unit).replace(/,/g, '')),
       amount: num(r.trde_amt), fee: num(r.cmsn), tax: num(r.trde_agri_tax), settlement: num(r.exct_amt), cashBalance: num(r.entra_remn),
       fillDate: str(r.cntr_dt), time: compactTime(r.proc_tm),
     })),
@@ -56,32 +56,31 @@ export async function history(ctx: Ctx, q: Query, today: string) {
   };
 }
 
-/** 종목별 실현손익 한 줄 (ka10072·ka10073·ka10077 같은 칸) */
+/** 종목별 실현손익 한 줄 (ka10073·ka10077 같은 칸) */
 const stockPnlRow = (r: Row) => ({
   code: stripPrefix(r.stk_cd), name: str(r.stk_nm), qty: num(r.cntr_qty), buyPrice: num(r.buy_uv), sellPrice: num(r.cntr_pric),
   realizedPnl: num(r.tdy_sel_pl), pnlRate: num(r.pl_rt), fees: num(r.tdy_trde_cmsn), taxes: num(r.tdy_trde_tax),
 });
 
 /**
- * 기간 실현손익: 합계와 일별(ka10074), 종목별(하루면 ka10072, 기간이면 ka10073).
- * code 를 주면 종목별 쪽만 그 종목으로 좁힌다
+ * 기간 실현손익: 합계와 일별(ka10074), 종목별(ka10073, 하루면 시작일 = 종료일).
+ * code 를 주면 그 종목의 종목별만 돌려준다 (계좌 전체 합계 totals·days 는 빼고 null)
  */
 export async function realizedPnl(ctx: Ctx, q: Query, today: string, code: string | null) {
   const { from, to } = periodParams(q, today, null);
-  const days = await pagedRows(ctx, 'ka10074', ACNT, { strt_dt: from, end_dt: to }, 'dt_rlzt_pl');
-  const one = from === to;
-  const body: Record<string, string> = code ? { stk_cd: code, strt_dt: from } : { strt_dt: from };
-  if (!one) body.end_dt = to;
-  const stocks = await pagedRows(ctx, one ? 'ka10072' : 'ka10073', ACNT, body, one ? 'dt_stk_div_rlzt_pl' : 'dt_stk_rlzt_pl');
-  const t = days.first;
+  const days = code ? null : await pagedRows(ctx, 'ka10074', ACNT, { strt_dt: from, end_dt: to }, 'dt_rlzt_pl');
+  const body: Record<string, string> = code ? { stk_cd: code, strt_dt: from, end_dt: to } : { strt_dt: from, end_dt: to };
+  const stocks = await pagedRows(ctx, 'ka10073', ACNT, body, 'dt_stk_rlzt_pl');
+  const t = days?.first ?? {};
   return {
     from, to,
-    totals: { buyAmount: num(t.tot_buy_amt), sellAmount: num(t.tot_sell_amt), realizedPnl: num(t.rlzt_pl), fees: num(t.trde_cmsn), taxes: num(t.trde_tax) },
-    days: days.rows.map((r) => ({
+    totals: days && { buyAmount: num(t.tot_buy_amt), sellAmount: num(t.tot_sell_amt), realizedPnl: num(t.rlzt_pl), fees: num(t.trde_cmsn), taxes: num(t.trde_tax) },
+    days: days && days.rows.map((r) => ({
       date: str(r.dt), buyAmount: num(r.buy_amt), sellAmount: num(r.sell_amt), realizedPnl: num(r.tdy_sel_pl), fees: num(r.tdy_trde_cmsn), taxes: num(r.tdy_trde_tax),
     })),
-    stocks: stocks.rows.map((r) => ({ date: one ? from : str(r.dt), ...stockPnlRow(r) })),
-    truncated: days.truncated || stocks.truncated,
+    ...(code ? { note: '종목을 정하면 계좌 전체 합계(totals, days)는 빼고 그 종목(stocks)만 돌려줍니다.' } : {}),
+    stocks: stocks.rows.map((r) => ({ date: str(r.dt), ...stockPnlRow(r) })),
+    truncated: (days?.truncated ?? false) || stocks.truncated,
   };
 }
 
