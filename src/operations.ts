@@ -6,6 +6,7 @@ import type { KiwoomCreds } from './auth.ts';
 import type { OrderEntry, OrderLog, OrderType } from './audit.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import { listConditions, searchCondition } from './kiwoom/condition.ts';
+import type { FillEvent, FillWatch } from './kiwoom/fill-watch.ts';
 import { probeRealtime } from './kiwoom/probe.ts';
 import type { User } from './store.ts';
 import type { TrGate } from './tr-gate.ts';
@@ -553,8 +554,22 @@ export interface OrderTools {
   now: () => number;
   /** 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수 */
   fillWaitsMs: readonly number[];
+  /** waitSec 를 준 매수·매도의 실시간 체결 대기 시간 */
+  fillWait: FillWaitTiming;
   /** 최근 보낸 매수·매도 → 보낸 시각 (같은 주문을 10초 안에 다시 보내지 않게) */
   recentOrders: Map<string, number>;
+}
+
+/** 실시간 체결 대기 시간 (테스트에서 줄인다) */
+export interface FillWaitTiming {
+  /** 토큰·접속·LOGIN·REG 한도(ms). 넘으면 실시간 없이 주문하고 fillWaitsMs 로 조회 */
+  setupMs: number;
+  /** waitSec 1 이 몇 ms 인가 */
+  secondMs: number;
+  /** 주문 뒤 실시간 접속이 끊겼을 때 남은 시간 동안 조회하는 간격(ms) */
+  pollMs: number;
+  /** 요청을 받은 때부터 기다림이 끝나야 하는 한도(ms). 그 뒤 조회 한 번까지 클라이언트 시간 제한(60초) 안에 */
+  budgetMs: number;
 }
 
 export interface OrderInput {
@@ -563,11 +578,21 @@ export interface OrderInput {
   type: OrderType;
   price: number | null;
   confirm: boolean;
+  /** 매수·매도를 보낸 뒤 체결을 기다릴 최대 초. 0 이면 예전처럼 fillWaitsMs 로만 확인 */
+  waitSec: number;
 }
 
 function parseConfirm(v: unknown): boolean {
   if (v !== undefined && typeof v !== 'boolean') throw new InputError('confirm 은 true 또는 false 입니다.');
   return v === true;
+}
+
+const MAX_WAIT_SEC = 45;
+
+function parseWaitSec(v: unknown): number {
+  if (v === undefined) return 0;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > MAX_WAIT_SEC) throw new InputError(`waitSec 는 0~${MAX_WAIT_SEC} 초입니다.`);
+  return v;
 }
 
 const isPrice = (p: unknown): p is number => typeof p === 'number' && Number.isInteger(p) && p >= 1;
@@ -587,7 +612,7 @@ export function parseOrder(body: unknown): OrderInput {
   const p = b.price;
   if (priced && !isPrice(p)) throw new InputError(`${name}(${type}) 주문에는 price(원, 정수)가 필요합니다.`);
   if (!priced && p !== undefined && p !== null) throw new InputError(`${name}(${type}) 주문에는 price 를 넣지 않습니다.`);
-  return { code, qty, type, price: priced ? (p as number) : null, confirm: parseConfirm(b.confirm) };
+  return { code, qty, type, price: priced ? (p as number) : null, confirm: parseConfirm(b.confirm), waitSec: parseWaitSec(b.waitSec) };
 }
 
 const UNKNOWN_MSG = '키움 응답을 받지 못해 주문 접수 여부를 알 수 없습니다. 잔고나 주문 내역을 먼저 확인하고, 다시 주문할지 사용자에게 물어보세요.';
@@ -641,12 +666,14 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * 접수 직후 체결 확인. 조회만 하고 주문은 절대 다시 보내지 않는다.
  * filled 가 보이면 멈추고, 조회가 한 번이라도 실패하면 그만둔다 (주문 응답은 그대로 성공).
+ * until(ms 시각)을 주면 첫 조회 뒤로는 그 시각을 넘겨 새로 조회하지 않는다.
  */
-async function checkFill(ctx: Ctx, orderNo: string | null, code: string, waits: readonly number[]) {
+async function checkFill(ctx: Ctx, orderNo: string | null, code: string, waits: readonly number[], until = Infinity) {
   if (!orderNo) return { status: 'unknown' as const, error: '키움이 주문번호를 주지 않아 체결을 확인하지 못했습니다.' };
   let last: Awaited<ReturnType<typeof orderStatus>> | null = null;
   try {
     for (const ms of waits) {
+      if (last && Date.now() + ms >= until) break;
       await sleep(ms);
       last = await orderStatus(ctx, orderNo, code);
       if (last.status === 'filled') break;
@@ -656,6 +683,57 @@ async function checkFill(ctx: Ctx, orderNo: string | null, code: string, waits: 
   }
   if (!last) return { status: 'unknown' as const, error: '체결을 확인하지 않았습니다.' };
   return { status: last.status, filledQty: last.filledQty, remainingQty: last.remainingQty, filledPrice: last.filledPrice };
+}
+
+/** 실시간 00 의 이 상태들만 수량을 그대로 믿는다. 취소·확인 등은 902 가 무엇을 뜻하는지 명세에 없어 조회로 확인 */
+const TRUSTED_STATES = new Set(['접수', '체결']);
+
+/** 실시간 이벤트 → fill */
+function fillFromEvent(e: FillEvent) {
+  if (e.state === '거부') {
+    // 거부는 체결 전에 일어난다. 거부 이벤트의 902 가 무엇을 뜻하는지 명세에 없어 수량은 0 으로
+    return { status: 'rejected' as const, filledQty: 0, remainingQty: 0, filledPrice: null, reason: e.reason, source: 'realtime' as const };
+  }
+  const status = e.filledQty === 0 ? 'open' as const : e.remainingQty === 0 ? 'filled' as const : 'partial' as const;
+  return { status, filledQty: e.filledQty, remainingQty: e.remainingQty, filledPrice: e.filledQty > 0 ? e.filledPrice : null, source: 'realtime' as const };
+}
+
+/**
+ * 접수 뒤 실시간 00 으로 체결을 기다린다 (주문은 절대 다시 보내지 않는다). 그 주문의 이벤트 중 마지막 것을 쓰고,
+ * 다 체결되거나(미체결 0) 취소·거부되거나 마감 시각이 되면 멈춘 뒤 실시간 접속을 닫는다.
+ * 마감까지 맞는 이벤트가 없었으면 조회 한 번, 취소·확인처럼 수량을 믿기 어려우면 평소 체결 확인(checkWaits, 목록이 늦게
+ * 나타날 수 있어서), 접속이 끊겼으면 남은 시간 동안 조회. 어느 조회도 마감 시각을 넘겨 새로 시작하지 않는다 (첫 조회는 늘 함).
+ */
+async function waitForFill(
+  ctx: Ctx, watch: FillWatch, orderNo: string | null, code: string, deadline: number, timing: FillWaitTiming, checkWaits: readonly number[],
+) {
+  const poll = async (waits: readonly number[]) => ({ ...(await checkFill(ctx, orderNo, code, waits, deadline)), source: 'poll' as const });
+  if (!orderNo) {
+    watch.close();
+    return poll([0]);
+  }
+  const wanted = orderNo.replace(/^0+/, '');
+  let last: FillEvent | null = null;
+  let lost = false;
+  try {
+    for (;;) {
+      const e = await watch.next(deadline);
+      if (!e) break;
+      if (e.orderNo !== wanted) continue;
+      last = e;
+      if (e.remainingQty === 0 || e.state === '취소' || e.state === '거부') break;
+    }
+  } catch {
+    lost = true;
+  } finally {
+    watch.close();
+  }
+  if (last && (last.state === '거부' || (!lost && TRUSTED_STATES.has(last.state)))) return fillFromEvent(last);
+  if (!lost) return poll(last ? checkWaits : [0]);
+  // 접속이 끊김: 마감 시각까지 pollMs 마다 조회 (첫 조회는 바로, 마감을 넘겨 새로 조회하지 않음)
+  const step = Math.max(1, timing.pollMs);
+  const more = Math.ceil(Math.max(0, deadline - Date.now()) / step);
+  return poll([0, ...Array<number>(more).fill(step)]);
 }
 
 export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools) {
@@ -687,16 +765,36 @@ export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInp
     type: order.type,
     price: order.price,
   };
-  const sent = await sendOrder(ctx, side === 'buy' ? 'kt10000' : 'kt10001', {
-    dmst_stex_tp: 'KRX',
-    stk_cd: order.code,
-    ord_qty: String(order.qty),
-    ord_uv: order.price === null ? '' : String(order.price),
-    trde_tp: ORDER_TYPES[order.type].trdeTp,
-  }, base, summary, tools.log, UNKNOWN_MSG, orderReceipt);
-  if (sent.status !== 200) return sent;
-  // 접수 기록을 남긴 뒤에 확인한다
-  return { status: sent.status, body: { ...sent.body, fill: await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs) } };
+  const entered = Date.now();
+  // waitSec 가 있으면 주문을 보내기 전에 실시간 00 을 등록해 둔다 (체결 통보가 주문 응답보다 먼저 올 수 있음).
+  // 준비는 setupMs 안에서만 하고, 안 되면 null 이라 주문은 그대로 한 번 나간다
+  const watch = order.waitSec > 0
+    ? await ctx.client.fillWatch(ctx.user.id, ctx.user.mode, ctx.creds, tools.fillWait.setupMs).catch(() => null)
+    : null;
+  try {
+    // 여기서 한 번만 보낸다. 아래 어느 길로도 다시 보내지 않는다
+    const sent = await sendOrder(ctx, side === 'buy' ? 'kt10000' : 'kt10001', {
+      dmst_stex_tp: 'KRX',
+      stk_cd: order.code,
+      ord_qty: String(order.qty),
+      ord_uv: order.price === null ? '' : String(order.price),
+      trde_tp: ORDER_TYPES[order.type].trdeTp,
+    }, base, summary, tools.log, UNKNOWN_MSG, orderReceipt);
+    if (sent.status !== 200) return sent;
+    // 접수 기록을 남긴 뒤에 확인한다
+    let fill;
+    if (order.waitSec === 0) {
+      fill = await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs);
+    } else if (!watch) {
+      fill = { ...(await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs)), source: 'poll' as const };
+    } else {
+      const deadline = Math.min(Date.now() + order.waitSec * tools.fillWait.secondMs, entered + tools.fillWait.budgetMs);
+      fill = await waitForFill(ctx, watch, sent.body.orderNo, order.code, deadline, tools.fillWait, tools.fillWaitsMs);
+    }
+    return { status: sent.status, body: { ...sent.body, fill } };
+  } finally {
+    watch?.close();
+  }
 }
 
 // ── 취소·정정 ─────────────────────────────────────────

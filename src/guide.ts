@@ -178,8 +178,8 @@ python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (sell 로 �
 python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
 python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
 python3 kiwoom_gw.py buy 005930 10 75000 --type limit-ioc   지정가(IOC). --type best, best-ioc 는 최유리지정가 (가격 없이)
-python3 kiwoom_gw.py buy 005930 10 --confirm     실제 주문: 사용자가 미리보기를 승인한 뒤에만
-python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm]   매도 (매수와 같은 방식)
+python3 kiwoom_gw.py buy 005930 10 --confirm [--wait 20]   실제 주문: 사용자가 미리보기를 승인한 뒤에만 (체결을 최대 --wait 초 기다림)
+python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm] [--wait 20]   매도 (매수와 같은 방식)
 python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]      주문 취소 (권한 buy 나 sell. 수량 없으면 남은 수량 전부)
 python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]   주문 정정 (권한 buy 나 sell. 수량 0 = 남은 수량 전부)
 
@@ -197,16 +197,22 @@ python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]   주문 �
   잔고를 확인한 뒤 다시 주문할지 사용자에게 물어보세요.
   orders(미체결), fills(오늘 체결) 로도 들어갔는지 확인할 수 있습니다. 예약은 reserved 로 확인합니다.
 
-체결 확인: 매수·매도가 접수되면 중계 서버가 몇 초 동안 체결 여부를 확인해 "fill" 로 같이 줍니다 (주문을 다시 보내지는 않음).
+체결 확인: 매수·매도를 --confirm 으로 보내면 중계 서버가 체결을 최대 --wait 초(기본 20, 0~45) 기다렸다가 "fill" 로 같이 답합니다.
+다 체결되면 바로 답하므로 시장가는 보통 곧바로 끝납니다. 기다리는 동안 주문을 다시 보내지 않습니다.
+이것은 요청 하나 안에서 기다리는 것일 뿐, 나중에 체결을 먼저 알려 주는 알림(push)이 아닙니다.
+--wait 0 이면 예전처럼 몇 초만 조회해서 확인합니다 (이때는 source 가 없습니다).
 - "filled": 체결됨. filledQty(주), filledPrice(원)
 - "partial": 일부만 체결. filledQty 만큼 체결, remainingQty 는 아직 대기
 - "open": 아직 체결 안 됨 (호가에서 대기 중)
 - "notFound": 미체결·체결 목록에서 아직 못 찾음. 키움 목록에 늦게 나타날 수 있으니 잠시 뒤 order-status 나 fills 로 다시 확인하세요.
+- "rejected": 접수된 뒤 키움(거래소)이 거부했습니다. 체결되지 않았습니다. reason(거부 사유)을 그대로 전하세요. 취소할 주문이 남아 있지 않으니 cancel 을 권하지 마세요.
 - "unknown": 확인하다 오류가 남 (error). 주문 자체는 접수된 것입니다.
+fill.source 는 어떻게 확인했는지입니다: "realtime" 은 키움 실시간 체결 통보로, "poll" 은 미체결·체결 목록 조회로 확인한 것입니다
+(실시간 접속이 안 됐거나, 기다리는 동안 그 주문의 통보가 없었거나, 취소 통보라 수량을 목록으로 다시 본 경우). 어느 쪽이든 결과는 같은 뜻입니다.
 "filled" 여도 filledQty 를 주문 수량과 비교해서 알려 주세요. 일부만 체결되고 나머지가 취소된 주문도 "filled" 로 나옵니다.
 IOC 주문(limit-ioc, best-ioc)은 바로 체결되지 않은 수량이 자동으로 취소되어 미체결 목록에 남지 않습니다.
 "notFound" 를 "체결 안 됨" 으로 단정하지 말고, 그대로 알린 뒤 order-status 나 fills 로 확인하세요. 확인되기 전에는 다시 주문하지 마세요.
-filled 가 아니면 사용자에게 그대로 알리고, 나중에 order-status 주문번호 종목코드 로 다시 확인하거나 cancel 로 취소할지 물어보세요.
+"partial" 이나 "open" 처럼 filled 가 아니면 사용자에게 그대로 알리고, 나중에 order-status 주문번호 종목코드 로 다시 확인하거나 cancel 로 취소할지 물어보세요.
 나중에 체결을 확인하는 방법은 order-status(주문 하나), orders(미체결), fills(오늘 체결) 입니다.
 order-status 는 오늘 것만 봐서 지난 날 주문은 notFound 로 나옵니다. 지난 날 체결은 fills --date YYYYMMDD 로 봅니다.
 
@@ -417,8 +423,10 @@ POST /api/orders/buy, POST /api/orders/sell
       {"code": "005930", "qty": 10, "type": "limit", "price": 75000}  지정가
       type 은 그 밖에 "limit-ioc"(지정가 IOC, price 필요), "best"(최유리지정가), "best-ioc"(최유리지정가 IOC)
       실제 주문은 같은 본문에 "confirm": true
+      "waitSec": 0~45 정수 = 체결을 기다릴 최대 초 (없으면 0 = 몇 초만 조회. kiwoom_gw.py 는 기본 20)
 미리보기에는 "typeName"(주문 유형 한글 이름)이 같이 옵니다.
-접수되면 "fill": {status, filledQty, remainingQty, filledPrice} 가 같이 옵니다. 확인하다 오류가 나면 {"status": "unknown", "error"}.
+접수되면 "fill": {status, filledQty, remainingQty, filledPrice, source} 가 같이 옵니다. source("realtime" 또는 "poll")는 waitSec 가 1 이상일 때만 옵니다.
+status 가 "rejected"(접수 뒤 거부)면 reason 이 같이 옵니다. 확인하다 오류가 나면 {"status": "unknown", "error"}.
 같은 주문을 10초 안에 다시 confirm 하면 409 와 error 가 옵니다 (키움에 보내지 않음).
 
 POST /api/orders/cancel   본문: {"orderNo": "0000123", "code": "005930", "qty": 0}                  (qty 0 이나 생략 = 남은 수량 전부)
@@ -448,6 +456,7 @@ kiwoom_gw.py 를 다시 받으면 아래 명령이 있습니다. 사용법은 �
 - 뉴스: news, news-detail
 - 내 계좌·기록: history(위탁종합거래내역), pnl, pnl-today(실현손익), journal(매매일지), fills --date(지난 날짜 체결)
 - 예약주문: reserve-buy, reserve-sell, reserve-cancel, reserved
+- 주문: buy·sell --confirm 은 체결을 최대 --wait 초(기본 20) 기다렸다가 답합니다. fill.source, fill.status "rejected" 가 생겼습니다. --wait 0 은 예전처럼.
 - 조건검색: condition-search 결과에 changes(지난 검색 대비 편입·이탈)가 붙습니다.
 `;
 }

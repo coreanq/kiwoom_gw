@@ -67,8 +67,10 @@ export function clientScript(origin: string): string {
   python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
   python3 kiwoom_gw.py buy 005930 10 [가격] --type limit-ioc|best|best-ioc
                                                    다른 주문 유형 (limit-ioc 는 가격 필요, best·best-ioc 는 가격 없음)
-  python3 kiwoom_gw.py buy 005930 10 --confirm     실제 주문. 사용자가 미리보기를 승인한 뒤에만
-  python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm]   매도 (매수와 같은 방식)
+  python3 kiwoom_gw.py buy 005930 10 --confirm [--wait 20]
+                                                   실제 주문. 사용자가 미리보기를 승인한 뒤에만.
+                                                   체결을 최대 --wait 초(기본 20, 0~45) 기다렸다가 답함. 0 이면 몇 초만 조회
+  python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm] [--wait 20]   매도 (매수와 같은 방식)
   python3 kiwoom_gw.py orders                      미체결 주문
   python3 kiwoom_gw.py fills                       오늘 체결된 주문
   python3 kiwoom_gw.py fills --date 20261201       그날 체결 하나하나
@@ -329,10 +331,10 @@ def available(code, side, price):
     return _call("GET", "/orders/available" + _query([("code", code), ("side", side), ("price", int(price))]))
 
 
-def _order(side, code, qty, price=None, confirm=False, order_type=None):
+def _order(side, code, qty, price=None, confirm=False, order_type=None, wait=20):
     if order_type is None:
         order_type = "market" if price is None else "limit"
-    body = {"code": str(code), "qty": int(qty), "type": order_type}
+    body = {"code": str(code), "qty": int(qty), "type": order_type, "waitSec": int(wait)}
     if price is not None:
         body["price"] = int(price)
     if confirm:
@@ -340,18 +342,21 @@ def _order(side, code, qty, price=None, confirm=False, order_type=None):
     return _call("POST", "/orders/" + side, body)
 
 
-def buy(code, qty, price=None, confirm=False, order_type=None):
+def buy(code, qty, price=None, confirm=False, order_type=None, wait=20):
     """매수. price 가 없으면 시장가, 있으면 지정가(원).
     order_type 으로 "limit-ioc"(가격 필요), "best", "best-ioc"(가격 없음)도 고를 수 있다.
     confirm=False 면 미리보기만 돌아오고 주문은 나가지 않는다.
     미리보기를 사용자에게 보여 주고 승인을 받은 뒤에만 같은 값으로 confirm=True 를 보낸다.
-    접수되면 fill.status 에 체결 확인 결과가 온다 (filled, partial, open, notFound, unknown)."""
-    return _order("buy", code, qty, price, confirm, order_type)
+    접수되면 중계 서버가 체결을 최대 wait 초(기본 20, 0~45) 기다렸다가 답한다. 다 체결되면 바로 답하고,
+    기다리는 동안 주문을 다시 보내지 않는다. wait=0 이면 몇 초만 조회한다.
+    fill.status: filled, partial, open, notFound, unknown, rejected(접수 뒤 거부, fill.reason 에 이유).
+    fill.source: realtime(키움 실시간 체결 통보로 확인), poll(미체결·체결 조회로 확인). wait=0 이면 source 없음."""
+    return _order("buy", code, qty, price, confirm, order_type, wait)
 
 
-def sell(code, qty, price=None, confirm=False, order_type=None):
-    """매도. buy() 와 같은 방식 (confirm=False 면 미리보기만)"""
-    return _order("sell", code, qty, price, confirm, order_type)
+def sell(code, qty, price=None, confirm=False, order_type=None, wait=20):
+    """매도. buy() 와 같은 방식 (confirm=False 면 미리보기만, wait 초까지 체결을 기다림)"""
+    return _order("sell", code, qty, price, confirm, order_type, wait)
 
 
 def open_orders():
@@ -443,6 +448,7 @@ def _warn_if_unknown(body, cmd=""):
 _OPTIONS = {
     "--confirm": ("buy", "sell", "cancel", "modify", "reserve-buy", "reserve-sell", "reserve-cancel"),
     "--type": ("buy", "sell", "history"),
+    "--wait": ("buy", "sell"),
     "--count": ("chart", "index", "investors", "market-investors", "strength", "credit", "rank", "themes", "sector", "etf", "news"),
     "--date": ("chart", "index", "investors", "credit", "sector-investors", "fills", "news"),
     "--by": ("investors", "investors-total", "sector-investors"),
@@ -483,6 +489,13 @@ def _ints(values, example):
         return [int(v) for v in values]
     except ValueError:
         raise UsageError("수량과 가격은 정수로 넣으세요 (예: %s)." % example)
+
+
+def _wait(opts):
+    try:
+        return int(opts.get("--wait", 20))
+    except ValueError:
+        raise UsageError("--wait 는 체결을 기다릴 초(0~45 정수)입니다 (예: --wait 20).")
 
 
 def _run(cmd, rest, opts):
@@ -564,7 +577,7 @@ def _run(cmd, rest, opts):
         return available(rest[0], rest[1], price)
     if cmd in ("buy", "sell") and len(rest) in (2, 3):
         nums = _ints(rest[1:], "buy 005930 10 75000")
-        return _order(cmd, rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm, opts.get("--type"))
+        return _order(cmd, rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm, opts.get("--type"), _wait(opts))
     if cmd == "orders" and not rest:
         return open_orders()
     if cmd == "fills" and not rest:

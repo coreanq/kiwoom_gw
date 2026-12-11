@@ -292,3 +292,61 @@ test('a confirmed reservation that loses the connection points to reserved, not 
     assert.match(r.err, /접수됐는지 모릅니다[^\n]*다시 보내지 마세요[^\n]*reserved/, `${args[0]} warns not to resend and to check reserved`);
   }
 });
+
+test('buy and sell --confirm wait for the fill by default; --wait 0 keeps the quick check; --wait is checked', { skip: python ? false : 'python not installed' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-client-wait-'));
+  const store = new Store(join(dir, 'users.json'));
+  const fake = new FakeKiwoom();
+  let opened = 0;
+  // 테스트에는 키움 웹소켓이 없다: 열려고 하면 센 뒤 실패 → 중계 서버는 조회로 확인
+  const openSocket = async () => {
+    opened += 1;
+    throw new Error('no websocket in tests');
+  };
+  const app = createApp({
+    store, client: new KiwoomClient(ENDPOINTS, fake.fetch, { openSocket }), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' }, fillCheckWaitsMs: [0],
+  });
+  const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['buy', 'sell'] });
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  const { run, close } = await startClient(app, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    const okBody = (b: Record<string, unknown>) => ({ body: { return_code: 0, return_msg: '', ...b } });
+
+    fake.reply('/api/dostk/ordr', okBody({ ord_no: '0000123' }));
+    const waited = await run(['buy', '005930', '1', '--confirm'], cred);
+    assert.equal(waited.code, 0, waited.err);
+    assert.equal(JSON.parse(waited.out).fill.source, 'poll');
+    assert.equal(opened, 1, 'the default asks the server to wait');
+
+    fake.reply('/api/dostk/ordr', okBody({ ord_no: '0000124' }));
+    const quick = await run(['sell', '005930', '1', '75000', '--confirm', '--wait', '0'], cred);
+    assert.equal(quick.code, 0, quick.err);
+    assert.equal(JSON.parse(quick.out).fill.source, undefined);
+    assert.equal(opened, 1, '--wait 0 opens no socket');
+
+    const refused = await run(['buy', '005930', '2', '--confirm', '--wait', '46'], cred);
+    assert.equal(refused.code, 1);
+    assert.equal(JSON.parse(refused.out).error, 'waitSec 는 0~45 초입니다.');
+
+    const before = fake.apiCalls().length;
+    for (const args of [['buy', '005930', '1', '--confirm', '--wait', 'x'], ['orders', '--wait', '5'], ['reserve-buy', '005930', '1', '--wait', '5']]) {
+      assert.equal((await run(args, cred)).code, 2, args.join(' '));
+    }
+    assert.equal(fake.apiCalls().length, before, 'refused before calling the server');
+  } finally {
+    close();
+  }
+});
+
+test('the client documents --wait and the fill source', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  assert.match(py, /python3 kiwoom_gw\.py buy [^\n]*--confirm[^\n]*--wait/, 'usage shows --wait');
+  assert.match(py, /def buy\([^)]*wait=20/, 'buy() waits 20 seconds by default');
+  assert.match(py, /def sell\([^)]*wait=20/, 'sell() waits 20 seconds by default');
+  assert.match(py, /def buy\([\s\S]*?rejected/, 'buy() docstring names rejected');
+  assert.match(py, /def buy\([\s\S]*?source/, 'buy() docstring names the fill source');
+  assert.ok(!py.includes('`'), 'no backticks in the Python source');
+});

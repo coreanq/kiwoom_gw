@@ -7,6 +7,8 @@
 
 import { expectReply, isPing, login } from './condition.ts';
 import { KiwoomError } from './errors.ts';
+// 주문 체결 대기(fill-watch)가 보내는 것과 똑같이 등록해서, 확인 결과가 그 등록에도 들어맞게 한다
+import { REALTIME_00 as REALTIME_ITEM } from './fill-watch.ts';
 import { SocketTimeout, type Socket } from './socket.ts';
 
 export interface ProbeEnv {
@@ -18,8 +20,6 @@ export interface ProbeEnv {
   /** B 가 로그인한 뒤 A 를 지켜보는 시간(ms). 마감 시각을 넘지 않게 줄인다 */
   waitMs: number;
 }
-
-const REALTIME_ITEM = [{ item: [], type: ['00'] }];
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

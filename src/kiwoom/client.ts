@@ -10,6 +10,7 @@ import { sha256, type Mode } from '../store.ts';
 import type { KiwoomCreds } from '../auth.ts';
 import { login } from './condition.ts';
 import { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
+import { openFillWatch, within, type FillWatch } from './fill-watch.ts';
 import { openWs, type OpenSocket, type Socket } from './socket.ts';
 
 export { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
@@ -120,6 +121,23 @@ export class KiwoomClient {
       return await fn({ token, issuedAt: cached?.issuedAt ?? Date.now(), expiresAt: cached?.expiresAt ?? 0, expiresDt: cached?.expiresDt ?? '', open, deadline });
     } finally {
       for (const s of opened) s.close();
+    }
+  }
+
+  /**
+   * 주문 하나의 체결을 기다릴 실시간 접속. REST 주문을 보내는 동안에도 열어 두고, 부르는 쪽이 close() 로 닫는다.
+   * 토큰·접속·LOGIN·REG 00 이 모두 setupMs 안에 끝나지 않거나 하나라도 실패하면 null (던지지 않는다).
+   * LOGIN 실패를 새 토큰으로 다시 하지 않는다: 주문을 늦추지 않으려고 바로 조회로 넘어간다.
+   */
+  async fillWatch(owner: string, mode: Mode, creds: KiwoomCreds, setupMs: number): Promise<FillWatch | null> {
+    const deadline = Date.now() + setupMs;
+    try {
+      const token = await within(this.token(owner, mode, creds), deadline);
+      if (token === null) return null;
+      const url = `${this.endpoints[mode].ws}/api/dostk/websocket`;
+      return await openFillWatch(() => this.openSocket(url, Math.max(1, deadline - Date.now())), token, Math.max(0, deadline - Date.now()));
+    } catch {
+      return null;
     }
   }
 

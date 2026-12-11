@@ -121,8 +121,8 @@ test('both sessions stay logged in: REG 00 accepted and removed, first session n
   const [a, b] = server.sockets;
   assert.deepEqual(a.sent, [
     { trnm: 'LOGIN', token: 'TOKEN-1' },
-    { trnm: 'REG', grp_no: '1', refresh: '1', data: [{ item: [], type: ['00'] }] },
-    { trnm: 'REMOVE', grp_no: '1', data: [{ item: [], type: ['00'] }] },
+    { trnm: 'REG', grp_no: '1', refresh: '1', data: [{ item: [''], type: ['00'] }] },
+    { trnm: 'REMOVE', grp_no: '1', data: [{ item: [''], type: ['00'] }] },
   ]);
   assert.deepEqual(b.sent, [{ trnm: 'LOGIN', token: 'TOKEN-1' }]);
 });

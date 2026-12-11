@@ -132,3 +132,21 @@ test('the guide says truncated results are not compared and where the reason is'
   assert.match(group, /truncated[^\n]*비교하지 않[^\n]*changesNote/);
   assert.match(reference, /changes:[^\n]*changesNote/);
 });
+
+test('the guide explains waiting for the fill: --wait, fill.source, rejected, never resent, a wait inside one request', () => {
+  const orders = usage.split('\n### 주문')[1].split('\n### ')[0];
+  assert.match(orders, /--confirm[^\n]*--wait/, 'the order lines show --wait');
+  assert.match(orders, /--wait[^\n]*기본 20/, 'the default is 20 seconds');
+  assert.match(orders, /--wait 0[^\n]*예전/, '--wait 0 keeps the old quick check');
+  assert.match(orders, /source[^\n]*"realtime"/);
+  assert.match(orders, /source[^\n]*"poll"|"poll"[^\n]*조회/);
+  assert.match(orders, /"rejected"[^\n]*reason/);
+  assert.match(orders, /기다리는 동안[^\n]*다시 보내지 않/, 'waiting never resends the order');
+  assert.match(orders, /요청 하나[^\n]*(알림|push)[^\n]*아닙니다/, 'a wait inside one request, not a push');
+  assert.match(orders, /"partial"[^\n]*"open"[^\n]*order-status|"open"[^\n]*"partial"[^\n]*order-status/, 'on partial/open offer order-status later');
+  assert.doesNotMatch(orders, /몇 초 동안 체결 여부/, 'the old "a few seconds" wording is gone');
+  assert.match(reference, /"waitSec"/);
+  assert.match(reference, /"fill": \{[^\n]*source/);
+  assert.match(section('최근 추가 (2026-12-11)'), /--wait/);
+  assert.match(section('안 되는 것'), /실시간 알림\(push\)/, 'push notifications are still not available');
+});

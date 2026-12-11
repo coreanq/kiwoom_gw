@@ -18,7 +18,7 @@ import {
   accountNumbers, amendOrder, available, balance, cash, ConditionMemory, conditionList, conditionSearch, dateParam, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
   InputError, kstDate, openOrders, orderbook, orderStatus, parseAmend, parseAvailable, parseChartQuery, parseCode, parseIndexCode, parseOrder, parseOrderNo,
   parseSearchQuery, parseSeq, placeOrder, searchStocks, STOCK_CHART_PERIODS, stockChart, stockInfo, StockList, stockProfile, type Ctx,
-  type OrderTools, cancelReservation, parseReservation, parseReserveCancel, placeReservation, realtimeProbe, reservations,
+  type FillWaitTiming, type OrderTools, cancelReservation, parseReservation, parseReserveCancel, placeReservation, realtimeProbe, reservations,
 } from './operations.ts';
 import {
   afterHours, credit, etf, etfList, marketInvestors, news, newsDetail, parseNewsId, parseSectorCode, parseThemeCode, rankings, sectorInvestors,
@@ -50,6 +50,8 @@ export interface Deps {
   now?: () => number;
   /** 매수·매도 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수. 테스트에서는 0 */
   fillCheckWaitsMs?: number[];
+  /** waitSec 를 준 매수·매도의 실시간 체결 대기 시간. 테스트에서 줄인다 (기본 FILL_WAIT_TIMING) */
+  fillWaitTiming?: Partial<FillWaitTiming>;
   /** 초당 1회 한도 TR(뉴스·예약주문 조회)을 같은 사용자가 연달아 부를 때 띄우는 간격(ms). 테스트에서는 0 */
   slowTrGapMs?: number;
   /** 실시간 확인에서 두 번째 접속 뒤 첫 접속을 지켜보는 시간(ms). 기본 3초 */
@@ -102,6 +104,12 @@ const LAST_USED_WRITE_MS = 60_000;
 /** 매수·매도 접수 뒤 체결 확인: 보낸 뒤 약 0.3초, 1초, 2.5초에 한 번씩 */
 const FILL_CHECK_WAITS_MS = [300, 700, 1500];
 
+/**
+ * 매수·매도 waitSec: 실시간 접속 준비 3초까지, waitSec 1 = 1초, 접속이 끊기면 2초마다 조회.
+ * 준비·주문·기다림 전체를 요청을 받은 때부터 40초 안에 끝낸다 (그 뒤 조회 한 번까지 클라이언트 시간 제한 60초보다 짧게)
+ */
+const FILL_WAIT_TIMING: FillWaitTiming = { setupMs: 3000, secondMs: 1000, pollMs: 2000, budgetMs: 40_000 };
+
 /** 초당 1회 한도 TR 사이 간격. 키움 한도보다 조금 넉넉히 */
 const SLOW_TR_GAP_MS = 1100;
 
@@ -116,7 +124,10 @@ export function createApp(deps: Deps) {
   const { store, client, orderLog } = deps;
   const now = deps.now ?? Date.now;
   const stockList = new StockList(now);
-  const orderTools: OrderTools = { log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS, recentOrders: new Map() };
+  const orderTools: OrderTools = {
+    log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS,
+    fillWait: { ...FILL_WAIT_TIMING, ...deps.fillWaitTiming }, recentOrders: new Map(),
+  };
   const conditionMemory = new ConditionMemory(now);
   const slowTrs = new TrGate(deps.slowTrGapMs ?? SLOW_TR_GAP_MS);
   const app = new Hono<Env>();
