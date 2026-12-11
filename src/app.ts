@@ -9,18 +9,24 @@
 import { readFileSync } from 'node:fs';
 import { Hono, type Context } from 'hono';
 import { authenticate, AuthError, keyFingerprint, requireAnyPermission, requirePermission, type KiwoomCreds } from './auth.ts';
+import { fillsOn, history, journal, realizedPnl, todayPnl } from './account-history.ts';
 import type { OrderLog } from './audit.ts';
 import { clientScript } from './client-script.ts';
 import { guideText } from './guide.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import {
-  accountNumbers, amendOrder, available, balance, cash, conditionList, conditionSearch, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
+  accountNumbers, amendOrder, available, balance, cash, conditionList, conditionSearch, dateParam, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
   InputError, kstDate, openOrders, orderbook, orderStatus, parseAmend, parseAvailable, parseChartQuery, parseCode, parseIndexCode, parseOrder, parseOrderNo,
   parseSearchQuery, parseSeq, placeOrder, searchStocks, STOCK_CHART_PERIODS, stockChart, stockInfo, StockList, stockProfile, type Ctx,
-  type OrderTools,
+  type OrderTools, cancelReservation, parseReservation, parseReserveCancel, placeReservation, realtimeProbe, reservations,
 } from './operations.ts';
+import {
+  afterHours, credit, etf, etfList, marketInvestors, news, newsDetail, parseNewsId, parseSectorCode, parseThemeCode, rankings, sectorInvestors,
+  sectors, sectorStocks, shortSelling, stockInvestors, stockInvestorsTotal, strength, theme, themes,
+} from './market-data.ts';
 import { adminPage, inviteCreatedPage, invitePromptPage, inviteRevealPage, messagePage } from './pages.ts';
 import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
+import { TrGate } from './tr-gate.ts';
 
 export interface AdminOptions {
   /** Access JWT 를 검증해 관리자 이메일을 돌려준다. 실패·미설정이면 null */
@@ -44,6 +50,10 @@ export interface Deps {
   now?: () => number;
   /** 매수·매도 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수. 테스트에서는 0 */
   fillCheckWaitsMs?: number[];
+  /** 초당 1회 한도 TR(뉴스·예약주문 조회)을 같은 사용자가 연달아 부를 때 띄우는 간격(ms). 테스트에서는 0 */
+  slowTrGapMs?: number;
+  /** 실시간 확인에서 두 번째 접속 뒤 첫 접속을 지켜보는 시간(ms). 기본 3초 */
+  probeWaitMs?: number;
 }
 
 type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string } };
@@ -92,6 +102,9 @@ const LAST_USED_WRITE_MS = 60_000;
 /** 매수·매도 접수 뒤 체결 확인: 보낸 뒤 약 0.3초, 1초, 2.5초에 한 번씩 */
 const FILL_CHECK_WAITS_MS = [300, 700, 1500];
 
+/** 초당 1회 한도 TR 사이 간격. 키움 한도보다 조금 넉넉히 */
+const SLOW_TR_GAP_MS = 1100;
+
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
 const IMAGES = new Map([
   ['kiwoom-simple-auth-qr.png', 'image/png'],
@@ -104,6 +117,7 @@ export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
   const stockList = new StockList(now);
   const orderTools: OrderTools = { log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS, recentOrders: new Map() };
+  const slowTrs = new TrGate(deps.slowTrGapMs ?? SLOW_TR_GAP_MS);
   const app = new Hono<Env>();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -273,6 +287,91 @@ export function createApp(deps: Deps) {
     return c.json(await stockProfile(ctx(c), parseCode(c.req.param('code'))));
   });
 
+  api.get('/stocks/:code/investors', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await stockInvestors(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+  });
+
+  api.get('/stocks/:code/investors/total', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await stockInvestorsTotal(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+  });
+
+  api.get('/stocks/:code/strength', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await strength(ctx(c), parseCode(c.req.param('code')), c.req.query()));
+  });
+
+  api.get('/stocks/:code/after-hours', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await afterHours(ctx(c), parseCode(c.req.param('code'))));
+  });
+
+  api.get('/stocks/:code/short', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await shortSelling(ctx(c), parseCode(c.req.param('code')), c.req.query(), now()));
+  });
+
+  api.get('/stocks/:code/credit', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await credit(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+  });
+
+  api.get('/market/investors', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await marketInvestors(ctx(c), c.req.query()));
+  });
+
+  api.get('/rankings/:kind', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await rankings(ctx(c), c.req.param('kind'), c.req.query()));
+  });
+
+  api.get('/themes', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await themes(ctx(c), c.req.query()));
+  });
+
+  api.get('/themes/:code', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await theme(ctx(c), parseThemeCode(c.req.param('code')), c.req.query()));
+  });
+
+  api.get('/sectors', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await sectors(ctx(c), c.req.query()));
+  });
+
+  api.get('/sectors/investors', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await sectorInvestors(ctx(c), c.req.query()));
+  });
+
+  api.get('/sectors/:code/stocks', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await sectorStocks(ctx(c), parseSectorCode(c.req.param('code')), c.req.query()));
+  });
+
+  api.get('/etf/:code', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await etf(ctx(c), parseCode(c.req.param('code')), c.req.query()));
+  });
+
+  api.get('/etfs', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await etfList(ctx(c), c.req.query()));
+  });
+
+  api.get('/news', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await news(ctx(c), slowTrs, c.req.query()));
+  });
+
+  api.get('/news/:id', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await newsDetail(ctx(c), slowTrs, parseNewsId(c.req.param('id'))));
+  });
+
   api.get('/index/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
     return c.json(await indexInfo(ctx(c), parseIndexCode(c.req.param('code'))));
@@ -295,6 +394,27 @@ export function createApp(deps: Deps) {
     return c.json(await cash(ctx(c)));
   });
 
+  api.get('/history', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await history(ctx(c), c.req.query(), kstDate(now())));
+  });
+
+  api.get('/pnl', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    const code = c.req.query('code');
+    return c.json(await realizedPnl(ctx(c), c.req.query(), kstDate(now()), code ? parseCode(code) : null));
+  });
+
+  api.get('/pnl/today', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await todayPnl(ctx(c), parseCode(c.req.query('code') ?? '')));
+  });
+
+  api.get('/journal', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await journal(ctx(c), c.req.query(), kstDate(now())));
+  });
+
   // 주문 내역·상태는 잔고·매수·매도 중 하나만 있어도 본다. 고정 경로를 /orders/:orderNo 보다 먼저 둔다
   const ORDER_VIEW: Permission[] = ['balance', 'buy', 'sell'];
 
@@ -303,9 +423,11 @@ export function createApp(deps: Deps) {
     return c.json(await openOrders(ctx(c)));
   });
 
+  // 날짜가 없거나 오늘이면 오늘 체결(ka10076), 지난 날짜면 그날의 체결 하나하나(kt00009)
   api.get('/orders/filled', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
-    return c.json(await filledOrders(ctx(c)));
+    const date = dateParam(c.req.query('date'), 'date');
+    return c.json(date === null || date === kstDate(now()) ? await filledOrders(ctx(c)) : await fillsOn(ctx(c), date));
   });
 
   api.get('/orders/available', async (c) => {
@@ -332,6 +454,28 @@ export function createApp(deps: Deps) {
     });
   }
 
+  // 예약주문: 조회는 잔고 권한, 예약 매수·매도는 매수·매도 권한, 예약 취소는 둘 중 하나
+  api.get('/reservations', async (c) => {
+    requirePermission(c.get('user'), 'balance');
+    return c.json(await reservations(ctx(c), slowTrs, dateParam(c.req.query('date'), 'date')));
+  });
+
+  for (const side of ['buy', 'sell'] as const) {
+    api.post(`/reservations/${side}`, async (c) => {
+      requirePermission(c.get('user'), side);
+      const order = parseReservation(await c.req.json().catch(() => null));
+      const r = await placeReservation(ctx(c), side, order, orderTools);
+      return c.json(r.body, r.status);
+    });
+  }
+
+  api.post('/reservations/cancel', async (c) => {
+    requireAnyPermission(c.get('user'), ['buy', 'sell']);
+    const input = parseReserveCancel(await c.req.json().catch(() => null));
+    const r = await cancelReservation(ctx(c), input, orderTools);
+    return c.json(r.body, r.status);
+  });
+
   api.get('/orders/:orderNo', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
     const orderNo = parseOrderNo(c.req.param('orderNo'));
@@ -346,6 +490,11 @@ export function createApp(deps: Deps) {
   api.post('/conditions/:seq/search', async (c) => {
     requirePermission(c.get('user'), 'condition');
     return c.json(await conditionSearch(ctx(c), parseSeq(c.req.param('seq'))));
+  });
+
+  api.get('/probe/realtime', async (c) => {
+    requirePermission(c.get('user'), 'info');
+    return c.json(await realtimeProbe(ctx(c), deps.probeWaitMs ?? 3000));
   });
 
   app.route('/api', api);

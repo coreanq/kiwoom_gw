@@ -24,8 +24,42 @@ export function clientScript(origin: string): string {
   python3 kiwoom_gw.py profile 005930              종목 상장 정보 (시장, 상태, 상장주식수 등)
   python3 kiwoom_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
   python3 kiwoom_gw.py index 001 day [--count 60]  업종 지수 차트 (day, minute [단위])
+  python3 kiwoom_gw.py investors 005930 [--date 20261201] [--by qty] [--count 20]
+                                                   종목별 투자자 일별 순매수 (by: amount 금액, qty 수량)
+  python3 kiwoom_gw.py investors-total 005930 20261101 [20261211] [--by qty]
+                                                   기간 합계 투자자별 순매수
+  python3 kiwoom_gw.py market-investors [foreign] [--market kospi] [--count 20]
+                                                   장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp)
+  python3 kiwoom_gw.py strength 005930 [day]       체결강도 추이 (기본 시간별, day 는 일별)
+  python3 kiwoom_gw.py after-hours 005930          시간외단일가 시세와 호가
+  python3 kiwoom_gw.py short 005930 [시작일] [종료일]  공매도 추이 (기본 최근 30일)
+  python3 kiwoom_gw.py credit 005930 [--date 20261201]  신용융자 매매 동향
+  python3 kiwoom_gw.py rank change [--market all|kospi|kosdaq] [--direction up|down] [--count 20]
+                                                   순위 (change, volume, amount, surge, expected, credit, after-hours,
+                                                   after-market, foreign, institution, investor [--investor foreign], streak)
+  python3 kiwoom_gw.py themes [이름] [--code 005930] [--days 5] [--direction down]
+                                                   테마 목록
+  python3 kiwoom_gw.py theme 319 [--days 5]        테마 구성 종목
+  python3 kiwoom_gw.py sectors [kospi|kosdaq]      업종 지수 전체
+  python3 kiwoom_gw.py sector 013 [--count 20]     업종에 속한 종목 시세
+  python3 kiwoom_gw.py sector-investors [kospi|kosdaq] [--date 20261201] [--by qty]
+                                                   업종별 투자자 순매수
+  python3 kiwoom_gw.py etf 069500 [보기]           ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
+  python3 kiwoom_gw.py etf list [--count 20]       전체 ETF 시세
+  python3 kiwoom_gw.py news [검색어] [--code 005930] [--date 20261201] [--press 24]
+                                                   뉴스 목록 (키움 한도 초당 1회)
+  python3 kiwoom_gw.py news-detail 20261117-00083000-24-02
+                                                   뉴스 본문 (news 결과의 id)
+  python3 kiwoom_gw.py probe                       키움 접속 상태 확인 (주문 없음)
   python3 kiwoom_gw.py balance                     잔고
   python3 kiwoom_gw.py cash                        예수금
+  python3 kiwoom_gw.py history 20261101 [20261211] [--type all|trade|buy|sell|cash|deposit|withdraw]
+                                                   위탁종합거래내역
+  python3 kiwoom_gw.py pnl 20261101 [20261211] [--code 005930]
+                                                   실현손익 (합계, 일별, 종목별)
+  python3 kiwoom_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세
+  python3 kiwoom_gw.py journal [20261120]          매매일지 (기본 오늘)
+  python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (없으면 아직 안 나간 예약)
   python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (buy 또는 sell, 가격)
   python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
   python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
@@ -35,11 +69,18 @@ export function clientScript(origin: string): string {
   python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm]   매도 (매수와 같은 방식)
   python3 kiwoom_gw.py orders                      미체결 주문
   python3 kiwoom_gw.py fills                       오늘 체결된 주문
+  python3 kiwoom_gw.py fills --date 20261201       그날 체결 하나하나
   python3 kiwoom_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
   python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]
                                                    주문 취소 미리보기 (수량 없거나 0 = 남은 수량 전부)
   python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]
                                                    주문 정정 미리보기 (수량 0 = 남은 수량 전부)
+  python3 kiwoom_gw.py reserve-buy 005930 10 [가격] [--confirm]
+                                                   예약 매수 미리보기 (가격 없으면 시장가, 있으면 지정가)
+  python3 kiwoom_gw.py reserve-sell 005930 10 [가격] [--confirm]
+                                                   예약 매도 미리보기
+  python3 kiwoom_gw.py reserve-cancel 예약번호 등록일 주문일 [구분] [--confirm]
+                                                   예약 취소 미리보기 (값은 reserved 결과의 seq, registeredDate, orderDate, kind. 구분 기본 1)
   python3 kiwoom_gw.py conditions                  내 조건식 목록 (영웅문4 에서 저장한 것)
   python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색
 
@@ -154,6 +195,97 @@ def index_chart(code, period, unit=None, count=None, date=None):
     return _call("GET", "/index/" + _q(code) + "/chart" + _query([("period", period), ("unit", unit), ("count", count), ("date", date)]))
 
 
+def investors(code, date=None, count=None, by=None):
+    """종목별 투자자 일별 순매수. by: "amount"(금액, 백만원) 또는 "qty"(수량, 주). 최신 날짜부터"""
+    return _call("GET", "/stocks/" + _q(code) + "/investors" + _query([("date", date), ("count", count), ("by", by)]))
+
+
+def investors_total(code, start, end=None, by=None):
+    """기간(start~end, YYYYMMDD) 합계 투자자별 순매수"""
+    return _call("GET", "/stocks/" + _q(code) + "/investors/total" + _query([("from", start), ("to", end), ("by", by)]))
+
+
+def market_investors(investor=None, market=None, count=None):
+    """장중 투자자별 매매 종목. investor: foreign, institution, trust, insurance, bank, pension, government, corp"""
+    return _call("GET", "/market/investors" + _query([("investor", investor), ("market", market), ("count", count)]))
+
+
+def strength(code, period=None, count=None):
+    """체결강도 추이. period: "time"(시간별, 기본) 또는 "day"(일별)"""
+    return _call("GET", "/stocks/" + _q(code) + "/strength" + _query([("period", period), ("count", count)]))
+
+
+def after_hours(code):
+    """시간외단일가 시세와 호가 (최대 5단계)"""
+    return _call("GET", "/stocks/" + _q(code) + "/after-hours")
+
+
+def short(code, start=None, end=None):
+    """공매도 추이 (기본 최근 30일)"""
+    return _call("GET", "/stocks/" + _q(code) + "/short" + _query([("from", start), ("to", end)]))
+
+
+def credit(code, date=None, count=None):
+    """신용융자 매매 동향 (date 부터 지난 날짜로)"""
+    return _call("GET", "/stocks/" + _q(code) + "/credit" + _query([("date", date), ("count", count)]))
+
+
+def rank(kind, market=None, count=None, direction=None, investor=None):
+    """순위. kind: change, volume, amount, surge, expected, credit, after-hours, after-market,
+    foreign, institution, investor, streak. market: all, kospi, kosdaq. direction: up, down"""
+    return _call("GET", "/rankings/" + _q(kind) + _query([("market", market), ("count", count), ("direction", direction), ("investor", investor)]))
+
+
+def themes(name=None, code=None, days=None, direction=None, count=None):
+    """테마 목록. name(테마 이름) 또는 code(종목)로 찾기. days 를 주면 그 기간 수익률 순"""
+    return _call("GET", "/themes" + _query([("q", name), ("code", code), ("days", days), ("direction", direction), ("count", count)]))
+
+
+def theme(code, days=None):
+    """테마 구성 종목 (code 는 themes 결과의 code)"""
+    return _call("GET", "/themes/" + _q(code) + _query([("days", days)]))
+
+
+def sectors(market=None):
+    """업종 지수 전체. market: kospi(기본) 또는 kosdaq"""
+    return _call("GET", "/sectors" + _query([("market", market)]))
+
+
+def sector(code, count=None):
+    """업종에 속한 종목 시세 (code 는 sectors 결과의 code)"""
+    return _call("GET", "/sectors/" + _q(code) + "/stocks" + _query([("count", count)]))
+
+
+def sector_investors(market=None, by=None, date=None):
+    """업종별 투자자 순매수 (금액 억원, 수량 천주)"""
+    return _call("GET", "/sectors/investors" + _query([("market", market), ("by", by), ("date", date)]))
+
+
+def etf(code, view=None, count=None):
+    """ETF. view: info(기본), returns, daily, intraday, trades, investors, intraday-investors, nav"""
+    return _call("GET", "/etf/" + _q(code) + _query([("view", view), ("count", count)]))
+
+
+def etf_list(count=None):
+    """전체 ETF 시세"""
+    return _call("GET", "/etfs" + _query([("count", count)]))
+
+
+def news(keyword=None, code=None, date=None, press=None, count=None):
+    """뉴스 목록. 각 항목의 id 로 news_detail 을 부른다 (키움 한도 초당 1회)"""
+    return _call("GET", "/news" + _query([("q", keyword), ("code", code), ("date", date), ("press", press), ("count", count)]))
+
+
+def news_detail(news_id):
+    """뉴스 본문 (news 결과의 id)"""
+    return _call("GET", "/news/" + _q(news_id))
+
+
+def probe():
+    """키움 접속 상태 확인 (토큰 만료 시각, 웹소켓 등록, 같은 키로 두 접속). 주문은 하지 않는다"""
+    return _call("GET", "/probe/realtime")
+
+
 def balance():
     """잔고. truncated 가 true 면 보유 종목 목록이 잘린 것"""
     return _call("GET", "/balance")
@@ -162,6 +294,31 @@ def balance():
 def cash():
     """예수금: deposit, d1Deposit, d2Deposit, orderableCash, withdrawable"""
     return _call("GET", "/cash")
+
+
+def history(start, end=None, kind=None):
+    """위탁종합거래내역 (최근 거래부터). kind: all, trade, buy, sell, cash, deposit, withdraw"""
+    return _call("GET", "/history" + _query([("from", start), ("to", end), ("type", kind)]))
+
+
+def pnl(start, end=None, code=None):
+    """실현손익: totals, days(일별), stocks(종목별). code 를 주면 종목별을 그 종목만"""
+    return _call("GET", "/pnl" + _query([("from", start), ("to", end), ("code", code)]))
+
+
+def pnl_today(code):
+    """오늘 그 종목의 실현손익 상세"""
+    return _call("GET", "/pnl/today" + _query([("code", code)]))
+
+
+def journal(date=None):
+    """매매일지 (date 없으면 오늘, 최근 2개월까지)"""
+    return _call("GET", "/journal" + _query([("date", date)]))
+
+
+def reserved(date=None):
+    """예약주문 내역. date(주문일) 없으면 아직 주문으로 안 나간 예약"""
+    return _call("GET", "/reservations" + _query([("date", date)]))
 
 
 def available(code, side, price):
@@ -199,9 +356,9 @@ def open_orders():
     return _call("GET", "/orders/open")
 
 
-def fills():
-    """오늘 체결된 주문 전체: {"orders": [...], "truncated"}"""
-    return _call("GET", "/orders/filled")
+def fills(date=None):
+    """체결된 주문: date 가 없거나 오늘이면 오늘 체결 전체, 지난 날짜(YYYYMMDD)면 그날 체결 하나하나"""
+    return _call("GET", "/orders/filled" + _query([("date", date)]))
 
 
 def order_status(order_no, code):
@@ -225,6 +382,34 @@ def modify(order_no, code, qty, price, confirm=False):
     return _call("POST", "/orders/modify", body)
 
 
+def _reserve(side, code, qty, price=None, confirm=False):
+    body = {"code": str(code), "qty": int(qty), "type": "market" if price is None else "limit"}
+    if price is not None:
+        body["price"] = int(price)
+    if confirm:
+        body["confirm"] = True
+    return _call("POST", "/reservations/" + side, body)
+
+
+def reserve_buy(code, qty, price=None, confirm=False):
+    """예약 매수 (다음 거래일 장 시작 전에 주문으로 나감). price 가 없으면 시장가, 있으면 지정가.
+    confirm=False 면 미리보기만. 접수되면 seq(예약번호)와 registeredDate 가 온다"""
+    return _reserve("buy", code, qty, price, confirm)
+
+
+def reserve_sell(code, qty, price=None, confirm=False):
+    """예약 매도. reserve_buy() 와 같은 방식"""
+    return _reserve("sell", code, qty, price, confirm)
+
+
+def reserve_cancel(seq, registered_date, order_date, kind="1", confirm=False):
+    """예약 취소. 값은 reserved() 결과의 seq, registeredDate, orderDate, kind 를 그대로. confirm=False 면 미리보기만"""
+    body = {"seq": str(seq), "registeredDate": str(registered_date), "orderDate": str(order_date), "kind": str(kind)}
+    if confirm:
+        body["confirm"] = True
+    return _call("POST", "/reservations/cancel", body)
+
+
 def conditions():
     """영웅문4 에 저장된 내 조건식 목록: {"conditions": [{"seq", "name"}]}"""
     return _call("GET", "/conditions")
@@ -239,17 +424,29 @@ def _print(obj):
     sys.stdout.write(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
 
 
-def _warn_if_unknown(body):
+def _check_with(cmd):
+    """접수 여부를 모를 때 먼저 볼 곳"""
+    return "reserved(예약 내역)" if cmd.startswith("reserve") else "orders(미체결), fills(체결), balance"
+
+
+def _warn_if_unknown(body, cmd=""):
     if isinstance(body, dict) and body.get("outcome") == "unknown":
-        sys.stderr.write("주의: 접수 여부를 모릅니다. 다시 보내지 말고 orders(미체결), fills(체결), balance 로 먼저 확인한 뒤 사용자에게 물어보세요.\n")
+        sys.stderr.write("주의: 접수 여부를 모릅니다. 다시 보내지 말고 %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
 
 
 # 옵션 → 쓸 수 있는 명령
 _OPTIONS = {
-    "--confirm": ("buy", "sell", "cancel", "modify"),
-    "--type": ("buy", "sell"),
-    "--count": ("chart", "index"),
-    "--date": ("chart", "index"),
+    "--confirm": ("buy", "sell", "cancel", "modify", "reserve-buy", "reserve-sell", "reserve-cancel"),
+    "--type": ("buy", "sell", "history"),
+    "--count": ("chart", "index", "investors", "market-investors", "strength", "credit", "rank", "themes", "sector", "etf", "news"),
+    "--date": ("chart", "index", "investors", "credit", "sector-investors", "fills", "news"),
+    "--by": ("investors", "investors-total", "sector-investors"),
+    "--market": ("market-investors", "rank"),
+    "--direction": ("rank", "themes"),
+    "--investor": ("rank",),
+    "--code": ("themes", "news", "pnl"),
+    "--days": ("themes", "theme"),
+    "--press": ("news",),
 }
 
 
@@ -304,10 +501,56 @@ def _run(cmd, rest, opts):
         return index(rest[0])
     if cmd == "index" and len(rest) in (2, 3):
         return index_chart(rest[0], rest[1], rest[2] if len(rest) == 3 else None, count, date)
+    if cmd == "investors" and len(rest) == 1:
+        return investors(rest[0], date, count, opts.get("--by"))
+    if cmd == "investors-total" and len(rest) in (2, 3):
+        return investors_total(rest[0], rest[1], rest[2] if len(rest) == 3 else None, opts.get("--by"))
+    if cmd == "market-investors" and len(rest) <= 1:
+        return market_investors(rest[0] if rest else None, opts.get("--market"), count)
+    if cmd == "strength" and len(rest) in (1, 2):
+        return strength(rest[0], rest[1] if len(rest) == 2 else None, count)
+    if cmd == "after-hours" and len(rest) == 1:
+        return after_hours(rest[0])
+    if cmd == "short" and 1 <= len(rest) <= 3:
+        return short(rest[0], rest[1] if len(rest) > 1 else None, rest[2] if len(rest) > 2 else None)
+    if cmd == "credit" and len(rest) == 1:
+        return credit(rest[0], date, count)
+    if cmd == "rank" and len(rest) == 1:
+        return rank(rest[0], opts.get("--market"), count, opts.get("--direction"), opts.get("--investor"))
+    if cmd == "themes":
+        return themes(" ".join(rest) or None, opts.get("--code"), opts.get("--days"), opts.get("--direction"), count)
+    if cmd == "theme" and len(rest) == 1:
+        return theme(rest[0], opts.get("--days"))
+    if cmd == "sectors" and len(rest) <= 1:
+        return sectors(rest[0] if rest else None)
+    if cmd == "sector" and len(rest) == 1:
+        return sector(rest[0], count)
+    if cmd == "sector-investors" and len(rest) <= 1:
+        return sector_investors(rest[0] if rest else None, opts.get("--by"), date)
+    if cmd == "etf" and rest == ["list"]:
+        return etf_list(count)
+    if cmd == "etf" and len(rest) in (1, 2):
+        return etf(rest[0], rest[1] if len(rest) == 2 else None, count)
+    if cmd == "news":
+        return news(" ".join(rest) or None, opts.get("--code"), date, opts.get("--press"), count)
+    if cmd == "news-detail" and len(rest) == 1:
+        return news_detail(rest[0])
+    if cmd == "probe" and not rest:
+        return probe()
     if cmd == "balance" and not rest:
         return balance()
     if cmd == "cash" and not rest:
         return cash()
+    if cmd == "history" and len(rest) in (1, 2):
+        return history(rest[0], rest[1] if len(rest) == 2 else None, opts.get("--type"))
+    if cmd == "pnl" and len(rest) in (1, 2):
+        return pnl(rest[0], rest[1] if len(rest) == 2 else None, opts.get("--code"))
+    if cmd == "pnl-today" and len(rest) == 1:
+        return pnl_today(rest[0])
+    if cmd == "journal" and len(rest) <= 1:
+        return journal(rest[0] if rest else None)
+    if cmd == "reserved" and len(rest) <= 1:
+        return reserved(rest[0] if rest else None)
     if cmd == "available" and len(rest) == 3:
         (price,) = _ints(rest[2:], "available 005930 buy 75000")
         return available(rest[0], rest[1], price)
@@ -317,7 +560,7 @@ def _run(cmd, rest, opts):
     if cmd == "orders" and not rest:
         return open_orders()
     if cmd == "fills" and not rest:
-        return fills()
+        return fills(date)
     if cmd == "order-status" and len(rest) == 2:
         return order_status(rest[0], rest[1])
     if cmd == "cancel" and len(rest) in (2, 3):
@@ -326,6 +569,11 @@ def _run(cmd, rest, opts):
     if cmd == "modify" and len(rest) == 4:
         qty, price = _ints(rest[2:], "modify 0000123 005930 0 74000")
         return modify(rest[0], rest[1], qty, price, confirm)
+    if cmd in ("reserve-buy", "reserve-sell") and len(rest) in (2, 3):
+        nums = _ints(rest[1:], "reserve-buy 005930 10 75000")
+        return _reserve(cmd[len("reserve-"):], rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm)
+    if cmd == "reserve-cancel" and len(rest) in (3, 4):
+        return reserve_cancel(rest[0], rest[1], rest[2], rest[3] if len(rest) == 4 else "1", confirm)
     if cmd == "conditions" and not rest:
         return conditions()
     if cmd == "condition-search" and len(rest) == 1:
@@ -334,6 +582,7 @@ def _run(cmd, rest, opts):
 
 
 def main(argv):
+    cmd = ""
     try:
         opts, args = _split_options(argv)
         cmd, rest = (args[0], args[1:]) if args else ("", [])
@@ -346,13 +595,13 @@ def main(argv):
         return 2
     except GatewayError as e:
         _print(e.body)
-        _warn_if_unknown(e.body)
+        _warn_if_unknown(e.body, cmd)
         if e.status == 0 and "--confirm" in opts:
             # 보낸 뒤 응답만 못 받았을 수 있다
-            sys.stderr.write("주의: 중계 서버 응답을 받지 못해 접수됐는지 모릅니다. 다시 보내지 마세요. orders(미체결), fills(체결), balance 로 먼저 확인한 뒤 사용자에게 물어보세요.\n")
+            sys.stderr.write("주의: 중계 서버 응답을 받지 못해 접수됐는지 모릅니다. 다시 보내지 마세요. %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
         return 3 if e.status == 0 else 1
     _print(result)
-    _warn_if_unknown(result)
+    _warn_if_unknown(result, cmd)
     return 0
 
 

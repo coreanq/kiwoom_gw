@@ -8,7 +8,7 @@ import type { Socket } from './socket.ts';
 
 const MAX_PAGES = 10;
 
-function isPing(msg: unknown): boolean {
+export function isPing(msg: unknown): boolean {
   if (typeof msg === 'string') return msg.trim().toUpperCase() === 'PING';
   return typeof msg === 'object' && msg !== null && String((msg as Record<string, unknown>).trnm).toUpperCase() === 'PING';
 }

@@ -53,7 +53,7 @@ Muse(Meta 의 AI 에이전트)가 키움증권 시세 조회와 주문을 할 �
 - /invite/ 로 시작하는 초대 링크는 열지 마세요. 한 번만 쓰는 링크이고, 사람이 직접 열어야 합니다.
 - 키움 포털 로그인, 인증, 키 발급은 사용자가 직접 합니다. 대신 로그인하거나 비밀번호·인증 정보를 묻지 마세요.
 - 주문은 미리보기 → 사용자 승인 → --confirm 순서로만 합니다. 승인은 매번 받고 "항상 허용"으로 두지 마세요.
-- 매수·매도에서 사용자가 수량(몇 주)을 말하지 않았으면 미리보기 전에 반드시 물어보세요.
+- 매수·매도(예약 매수·매도 포함)에서 사용자가 수량(몇 주)을 말하지 않았으면 미리보기 전에 반드시 물어보세요.
   수량을 추측하거나 1주 같은 기본값으로 정하지 마세요. "전부", "절반"처럼 말했으면 잔고로 계산한 주수를 보여 주고 확인받으세요.
 - 매수·매도를 --confirm 으로 보낸 뒤에는 결과의 fill.status 를 사용자에게 알려 주세요.
   filled 가 아니면 나중에 order-status 로 다시 확인할지, cancel 로 취소할지 물어보세요.
@@ -129,14 +129,44 @@ python3 kiwoom_gw.py chart 005930 minute 5       5분봉 (minute 단위 1,3,5,10
 python3 kiwoom_gw.py orderbook 005930            호가 10단계
 python3 kiwoom_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
 python3 kiwoom_gw.py index 001 day               업종 지수 차트 (day, 또는 minute 단위)
+python3 kiwoom_gw.py investors 005930            종목별 투자자 일별 순매수 (--date YYYYMMDD, --by qty 는 수량, --count N)
+python3 kiwoom_gw.py investors-total 005930 20261101 [20261211]   기간 합계 투자자별 순매수 (--by qty)
+python3 kiwoom_gw.py market-investors foreign    장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp. --market)
+python3 kiwoom_gw.py strength 005930 [day]       체결강도 추이 (기본 시간별, day 는 일별)
+python3 kiwoom_gw.py after-hours 005930          시간외단일가 시세와 호가
+python3 kiwoom_gw.py short 005930 [시작일] [종료일]   공매도 추이 (기본 최근 30일)
+python3 kiwoom_gw.py credit 005930               신용융자 매매 동향 (--date)
+python3 kiwoom_gw.py rank change                 순위 (--market all|kospi|kosdaq, --direction up|down, --count N 최대 100)
+  종류: change(등락률), volume(거래량), amount(거래대금), surge(거래량 급증), expected(예상체결 등락률), credit(신용비율),
+  after-hours(시간외단일가 등락률), after-market(애프터마켓 등락률), foreign·institution(외국인·기관 순매수, down 은 순매도),
+  investor(투자자별 순매수, --investor pension 등), streak(기관·외국인 연속 순매수, 코스피·코스닥만).
+  volume, amount, credit, streak 은 --direction 을 받지 않습니다.
+python3 kiwoom_gw.py themes [이름]               테마 목록 (--code 005930 은 그 종목의 테마, --days N 은 N일 수익률 순)
+python3 kiwoom_gw.py theme 319                   테마 구성 종목 (themes 결과의 code)
+python3 kiwoom_gw.py sectors [kospi|kosdaq]      업종 지수 전체
+python3 kiwoom_gw.py sector 013                  업종에 속한 종목 시세 (sectors 결과의 code)
+python3 kiwoom_gw.py sector-investors [kospi|kosdaq]   업종별 투자자 순매수 (--date, --by qty)
+python3 kiwoom_gw.py etf 069500 [보기]           ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
+python3 kiwoom_gw.py etf list                    전체 ETF 시세 (--count N)
+python3 kiwoom_gw.py news [검색어]               뉴스 목록 (--code, --date, --press 언론사 코드). 키움 한도가 초당 1회라 연달아 부르면 기다립니다
+python3 kiwoom_gw.py news-detail ID              뉴스 본문 (news 결과의 id)
+python3 kiwoom_gw.py probe                       키움 접속 상태 확인 (토큰 만료 시각, 같은 키로 두 접속. 주문 없음, 약 3초)
 
 계좌 (권한 balance)
 python3 kiwoom_gw.py balance                     잔고
 python3 kiwoom_gw.py cash                        예수금
+python3 kiwoom_gw.py history 20261101 [20261211] 위탁종합거래내역 (--type all|trade|buy|sell|cash|deposit|withdraw)
+python3 kiwoom_gw.py pnl 20261101 [20261211]     실현손익: 합계, 일별, 종목별 (--code 005930 은 그 종목만)
+python3 kiwoom_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세
+python3 kiwoom_gw.py journal [20261120]          매매일지 (기본 오늘, 최근 2개월까지)
+python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (주문일 없으면 아직 주문으로 안 나간 예약)
+지난 거래(fills --date, history)를 얼마나 거슬러 볼 수 있는지는 실제 키움에서 아직 확인하지 않았습니다.
+history 는 결제(D+2) 기준이라 최근 거래가 늦게 나올 수 있다는 사용자 보고가 있습니다. 비어 있으면 그렇게 알려 주세요.
 
 주문 내역 (권한 balance, buy, sell 중 하나)
 python3 kiwoom_gw.py orders                      미체결 주문
 python3 kiwoom_gw.py fills                       오늘 체결된 주문
+python3 kiwoom_gw.py fills --date 20261201       그날 체결 하나하나 (체결번호 fillNo 포함)
 python3 kiwoom_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
 
 주문 (매수는 권한 buy, 매도는 권한 sell)
@@ -148,26 +178,31 @@ python3 kiwoom_gw.py buy 005930 10 --confirm     실제 주문: 사용자가 미
 python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm]   매도 (매수와 같은 방식)
 python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]      주문 취소 (권한 buy 나 sell. 수량 없으면 남은 수량 전부)
 python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]   주문 정정 (권한 buy 나 sell. 수량 0 = 남은 수량 전부)
+python3 kiwoom_gw.py reserve-buy 005930 10 [가격] [--confirm]    예약 매수 (가격 없으면 시장가, 있으면 지정가)
+python3 kiwoom_gw.py reserve-sell 005930 10 [가격] [--confirm]   예약 매도
+python3 kiwoom_gw.py reserve-cancel 예약번호 등록일 주문일 [구분] [--confirm]   예약 취소 (권한 buy 나 sell. reserved 결과의 seq, registeredDate, orderDate, kind)
+예약주문은 16:00~다음 거래일 07:30 에 받고, 다음 거래일 장 시작 전(KRX 08:20)에 실제 주문으로 나갑니다.
+예약의 "accepted" 는 예약이 등록됐다는 뜻일 뿐입니다. 잔고·주문가능금액은 주문이 나갈 때 확인돼 거부될 수 있으니, 다음 날 reserved 주문일 로 결과를 확인하세요.
 
 조건검색 (권한 condition)
 python3 kiwoom_gw.py conditions                  내 조건식 목록
 python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색 (search 는 종목 이름 검색입니다)
 
-종료 코드: 0 성공, 1 서버가 거절(출력된 error 를 사용자에게 그대로 전함), 2 사용법·비밀 값 문제, 3 접속 실패 (--confirm 명령에서 3 이면 접수 여부를 모르는 것이니 다시 보내지 말고 orders, fills, balance 로 먼저 확인).
+종료 코드: 0 성공, 1 서버가 거절(출력된 error 를 사용자에게 그대로 전함), 2 사용법·비밀 값 문제, 3 접속 실패 (--confirm 명령에서 3 이면 접수 여부를 모르는 것이니 다시 보내지 말고 orders, fills, balance 로 먼저 확인. 예약은 reserved 로 확인).
 
 주문은 반드시 두 단계로 합니다. 사용자가 수량을 말하지 않았으면 그 전에 몇 주인지 먼저 물어봅니다.
 1. --confirm 없이 실행하면 미리보기만 돌아오고 주문은 나가지 않습니다 ("preview": true).
 2. 미리보기 내용(종목, 수량, 주문 유형 typeName, 가격, 모의/실전)을 사용자에게 보여 주고 승인을 받은 뒤에만
    같은 종목·수량·가격에 --confirm 을 붙여 다시 실행합니다.
-취소(cancel)와 정정(modify)도 같습니다: --confirm 없이 미리보기 → 사용자 승인 → 같은 값에 --confirm.
-같은 매수·매도(종목·수량·유형·가격)를 10초 안에 다시 --confirm 하면 중계 서버가 키움에 보내지 않고 막습니다 (409).
+취소(cancel)와 정정(modify), 예약(reserve-buy, reserve-sell, reserve-cancel)도 같습니다: --confirm 없이 미리보기 → 사용자 승인 → 같은 값에 --confirm.
+같은 매수·매도(종목·수량·유형·가격)를 10초 안에 다시 --confirm 하면 중계 서버가 키움에 보내지 않고 막습니다 (409). 예약 매수·매도도 같습니다.
 
 주문 결과 "outcome":
-- "accepted": 접수됨. orderNo 가 주문번호입니다.
+- "accepted": 접수됨. orderNo 가 주문번호입니다. 예약은 orderNo 대신 seq(예약번호)와 registeredDate 가 옵니다.
 - "rejected": 키움이 거절. error 문장을 전해 주세요.
 - "unknown": 응답을 못 받아 접수 여부를 모릅니다. 절대 바로 다시 주문하지 말고,
   잔고를 확인한 뒤 다시 주문할지 사용자에게 물어보세요.
-  orders(미체결), fills(오늘 체결) 로도 들어갔는지 확인할 수 있습니다.
+  orders(미체결), fills(오늘 체결) 로도 들어갔는지 확인할 수 있습니다. 예약은 reserved 로 확인합니다.
 
 체결 확인: 매수·매도가 접수되면 중계 서버가 몇 초 동안 체결 여부를 확인해 "fill" 로 같이 줍니다 (주문을 다시 보내지는 않음).
 - "filled": 체결됨. filledQty(주), filledPrice(원)
@@ -180,7 +215,7 @@ IOC 주문(limit-ioc, best-ioc)은 바로 체결되지 않은 수량이 자동�
 "notFound" 를 "체결 안 됨" 으로 단정하지 말고, 그대로 알린 뒤 order-status 나 fills 로 확인하세요. 확인되기 전에는 다시 주문하지 마세요.
 filled 가 아니면 사용자에게 그대로 알리고, 나중에 order-status 주문번호 종목코드 로 다시 확인하거나 cancel 로 취소할지 물어보세요.
 나중에 체결을 확인하는 방법은 order-status(주문 하나), orders(미체결), fills(오늘 체결) 입니다.
-체결 목록은 오늘 것만이라 지난 날 주문은 notFound 로 나옵니다.
+order-status 는 오늘 것만 봐서 지난 날 주문은 notFound 로 나옵니다. 지난 날 체결은 fills --date YYYYMMDD 로 봅니다.
 
 
 ## 3. 결과 해석 (참고용. 직접 호출하지 말고 kiwoom_gw.py 를 쓰세요)
@@ -195,7 +230,8 @@ GET /api/me
 
 GET /api/stocks/{종목코드 6자리}
 → name, price(현재가, 원), change(전일대비), changeRate(%), volume, open/high/low,
-  upperLimit/lowerLimit, high250/low250, marketCap(억원), per, pbr, eps, roe
+  upperLimit/lowerLimit, high250/low250, marketCap(억원), per, pbr, eps, roe,
+  sales(매출액), operatingProfit(영업이익), netIncome(당기순이익) (억원)
 
 GET /api/stocks/search?q=이름
 → {"query", "items": [{code, name, market: "코스피"|"코스닥"|"ETF"}], "truncated"}
@@ -222,6 +258,71 @@ GET /api/index/{001|101}   (001 코스피, 101 코스닥)
 GET /api/index/{001|101}/chart?period=day|minute&unit=N&count=N&date=YYYYMMDD
 → 주식 차트와 같은 모양 (값은 지수)
 
+아래 시세 주소는 모두 권한 info. count 는 기본 20, 최대 100. 목록은 최신 것부터, truncated 는 위와 같은 뜻입니다.
+투자자 칸: individual(개인), foreign(외국인), institution(기관계), financialInvestment(금융투자), insurance(보험), investmentTrust(투신),
+  otherFinance(기타금융), bank(은행), pensionFund(연기금 등), privateFund(사모펀드), government(국가), otherCorp(기타법인), domesticForeign(내외국인). 순매수, 음수 = 순매도
+GET /api/stocks/{종목코드}/investors?date=YYYYMMDD&by=amount|qty&count=N   (ka10059)
+→ {"code", "by", "unit"(백만원 또는 주), "rows": [{date, price, change, changeRate, volume, amount(백만원), 투자자 칸}], "truncated"}
+GET /api/stocks/{종목코드}/investors/total?from=YYYYMMDD&to=YYYYMMDD&by=amount|qty   (ka10061)
+→ {code, from, to, by, unit, 투자자 칸}  기간 합계
+GET /api/market/investors?investor=foreign&market=all|kospi|kosdaq&count=N   (ka10063, 장중)
+→ {"investor", "market", "rows": [{code, name, price, change, changeRate, volume, netAmount, buyAmount, sellAmount(백만원), netQty, buyQty, sellQty(주)}], "truncated"}
+GET /api/stocks/{종목코드}/strength?period=time|day&count=N   (ka10046 시간별, ka10047 일별)
+→ {"code", "period", "rows": [{time 또는 date, price, change, changeRate, volume, accVolume, accAmount(백만원), strength(체결강도 %), strength5, strength20, strength60}], "truncated"}
+GET /api/stocks/{종목코드}/after-hours   (ka10087)
+→ {code, time, price, change, changeRate, volume, asks: [{price, qty}], bids: [{price, qty}], totalAskQty, totalBidQty}  시간외단일가, 호가 최대 5단계
+GET /api/stocks/{종목코드}/short?from=YYYYMMDD&to=YYYYMMDD   (ka10014)
+→ {"code", "from", "to", "rows": [{date, close, change, changeRate, volume, shortQty, shortQtyTotal(기간 누적), shortWeight(매매비중 %), shortAmount(천원), shortAvgPrice}], "truncated"}
+GET /api/stocks/{종목코드}/credit?date=YYYYMMDD&count=N   (ka10013, 신용융자)
+→ {"code", "date", "rows": [{date, price, change, volume, loanNew, loanRepaid, loanBalance, loanAmount, loanBalanceChange, supplyRate(공여율 %), balanceRate(잔고율 %)}], "truncated"}
+  신규·상환·잔고·금액·대비는 키움 명세상 백만원입니다.
+GET /api/rankings/{종류}?market=all|kospi|kosdaq&direction=up|down&count=N
+→ {"kind", "market", "direction", "rows": [{rank, code, name, ...}], "truncated"}  "unit" 이 있으면 금액 단위
+  change(ka10027): price, change, changeRate, volume, strength
+  volume(ka10030), amount(ka10032): price, change, changeRate, volume, amount(백만원)
+  surge(ka10023, 전일 대비): price, change, changeRate, prevVolume, volume, surgeQty, surgeRate(%)
+  expected(ka10029): price(예상체결가), basePrice, change, changeRate, volume(예상체결량)
+  credit(ka10033): price, change, changeRate, creditRate(%), volume
+  after-hours(ka10098): price, change, changeRate, volume, amount(백만원), dayClose(당일 종가), dayCloseChangeRate
+  after-market(ka11310): price, change, changeRate, volume, strength, volumeVsPrevDay, amount
+  foreign, institution(ka90009): netAmount(천만원), netQty(천주). up = 순매수 상위, down = 순매도 상위
+  investor(ka10065, &investor=foreign|foreign-firms|financial|trust|other-finance|bank|insurance|pension|government|corp|institution):
+    sellAmount, buyAmount, netAmount(백만원)
+  streak(ka10131, 최근일, market 은 kospi 기본 또는 kosdaq): periodChangeRate, institutionStreakDays, institutionStreakAmount,
+    foreignStreakDays, foreignStreakAmount, totalStreakDays, totalStreakAmount(백만원)
+GET /api/themes?q=이름&code=005930&days=N&direction=up|down&count=N   (ka90001, q 와 code 는 하나만)
+→ {"days", "sort", "direction", "rows": [{code, name, stockCount, changeRate, rising, falling, periodReturn(%), mainStocks}], "truncated"}
+  days 가 없으면 오늘 등락률 순, 있으면 days 동안의 수익률 순
+GET /api/themes/{테마코드}?days=N   (ka90002)
+→ {code, days, changeRate, periodReturn, stocks: [{code, name, price, change, changeRate, volume, periodReturn}]}
+GET /api/sectors?market=kospi|kosdaq   (ka20003)
+→ {"market", "rows": [{code, name, price(지수), change, changeRate, volume(천주), amount(백만원), rising, unchanged, falling, upperLimit, lowerLimit, listed}]}
+GET /api/sectors/{업종코드}/stocks?count=N   (ka20002, 0·1·2 로 시작하는 3자리)
+→ {"code", "rows": [{code, name, price, change, changeRate, volume, open, high, low}], "truncated"}
+GET /api/sectors/investors?market=kospi|kosdaq&by=amount|qty&date=YYYYMMDD   (ka10051)
+→ {"market", "by", "unit"(억원 또는 천주), "date", "rows": [{code, name, price(지수), change, changeRate, volume, 투자자 칸}], "truncated"}
+GET /api/etf/{종목코드}?view=...&count=N
+  info(ka40002, 기본): {name, indexName(대상지수), etfTaxType, etnTaxType}
+  returns(ka40007, ka40001): {indexCode, indexName, rows: [{period: 1w|1m|6m|1y, etfReturn(%), tradeReturn(%)}]}
+  daily(ka40003): rows [{date, price, change, changeRate, volume, nav, gapRate(괴리율 %), indexGapRate, trackingErrorRate, indexPrice, indexChange}]
+  intraday(ka40006): rows [{time, price, change, changeRate, volume, nav, amount, gapRate, trackingErrorRate, index, indexChange}]
+  trades(ka40007): rows [{time, price, change, volume, exchange}]
+  investors(ka40008): rows [{date, price, change, volume, foreignNetQty, institutionNetQty}]
+  intraday-investors(ka40010): rows [{price, change, volume, foreignNetQty}]
+  nav(ka40009): rows [{nav, navChange, navChangeRate, trackingErrorRate, gapRate, shares, basePrice, foreignQty}]
+GET /api/etfs?count=N   (ka40004)
+→ {"rows": [{code, name, close, change, changeRate, volume, nav, trackingErrorRate, indexName, indexChangeRate}], "truncated"}
+GET /api/news?q=검색어&code=005930&date=YYYYMMDD&press=N&count=N   (ka07020)
+→ {"rows": [{id, date, time, title, press, category, code, stockName, ad(광고 기사면 true)}], "truncated"}
+  q 는 제목+내용 검색 (영문 40자, 한글 20자까지). press 는 언론사 코드 (예: 6 연합뉴스, 15 매일경제, 24 키움뉴스)
+GET /api/news/{id}   (ka07021)
+→ {id, title, press, code, stockName, body(키움이 준 본문 그대로, HTML 일 수 있음)}
+  뉴스는 키움 한도가 초당 1회라 같은 사용자의 호출을 1초 남짓 간격으로 차례로 보냅니다.
+GET /api/probe/realtime   키움 접속 상태 확인 (주문·조건검색 없음, 연 접속은 모두 닫음, 약 3초)
+→ {"token": {issuedAt, expiresAt, expiresDt(키움이 준 값 그대로)}, "register": {ok, returnCode, message, removed},
+   "twoSessions": {firstLogin, secondLogin, firstClosed, firstError, firstMessages, waitedMs, explanation}, "explanation"}
+  같은 키로 웹소켓을 하나 더 열므로 조건검색과 동시에 실행하지 마세요.
+
 GET /api/balance
 → totals {purchase, evaluation, profit, profitRate, estimatedAssets}
   holdings [{code, name, qty, sellableQty, avgPrice, price, evalAmount, profit, profitRate}]
@@ -230,10 +331,31 @@ GET /api/balance
 GET /api/cash   (권한 balance)
 → {deposit(예수금), d1Deposit(D+1 추정예수금), d2Deposit(D+2 추정예수금), orderableCash(주문가능금액), withdrawable(출금가능금액)}
 
+아래 내역 주소는 모두 권한 balance. 금액은 원.
+GET /api/history?from=YYYYMMDD&to=YYYYMMDD&type=all|trade|buy|sell|cash|deposit|withdraw   (kt00015)
+→ {"from", "to", "type", "rows": [{date, tradeNo, description(적요), kind, code, name, qty, unitPrice, amount, fee, tax, settlement(정산금액),
+   cashBalance(예수금 잔고), fillDate(체결일), time}], "truncated"}  최근 거래부터
+GET /api/pnl?from=YYYYMMDD&to=YYYYMMDD&code=005930   (ka10074 합계·일별, 종목별은 하루면 ka10072, 기간이면 ka10073)
+→ {from, to, totals: {buyAmount, sellAmount, realizedPnl, fees, taxes}, days: [{date, 같은 칸}],
+   stocks: [{date, code, name, qty, buyPrice(매입단가), sellPrice(체결가), realizedPnl, pnlRate(%), fees, taxes}], truncated}
+GET /api/pnl/today?code=005930   (ka10077) → {code, realizedPnl, rows: [stocks 와 같은 칸, date 없음]}
+GET /api/journal?date=YYYYMMDD   (ka10170, 없으면 오늘, 최근 2개월까지)
+→ {date, totals: {sellAmount, buyAmount, feesAndTaxes, settlement, pnl, pnlRate}, rows: [{code, name, buyAvgPrice, buyQty, sellAvgPrice, sellQty,
+   feesAndTaxes, pnl, sellAmount, buyAmount, pnlRate}], truncated}
+GET /api/reservations                 (kt03318) 아직 주문으로 안 나간 예약
+GET /api/reservations?date=YYYYMMDD   (kt03317) 그날을 주문일로 한 예약 전체 (주문으로 나갔으면 orderNo)
+→ {"date", "reservations": [{seq(예약번호), registeredDate(등록일, date 로 본 내역에서는 null), orderDate(주문일), requestedDate(신청일),
+   kind(1 일반), kindName, side, code, name, qty, price, typeName, filledQty, status(처리 내용), orderNo}], "truncated"}
+  키움 한도가 초당 1회라 연달아 부르면 1초 남짓 기다립니다.
+
 GET /api/orders/open     → {"orders": [주문], "truncated"}   미체결
 GET /api/orders/filled   → {"orders": [주문], "truncated"}   오늘 체결
   주문: {orderNo, code, name, side: "buy"|"sell", status(키움 주문상태 글자), orderQty, orderPrice,
          filledQty, filledPrice, remainingQty, time(HHMMSS), originalOrderNo(정정·취소의 원주문, 없으면 null)}
+GET /api/orders/filled?date=YYYYMMDD   지난 날짜 (kt00009, date 가 오늘이면 위와 같음)
+→ {"date", "totals": {buyAmount, sellAmount, amount}(약정금액, 원), "orders": [{orderNo, fillNo(체결번호), code, name, side, orderType,
+   orderQty, orderPrice, filledQty, filledPrice, time(HHMMSS), originalOrderNo, exchange}], "truncated"}
+  체결 하나가 한 줄입니다 (나눠 체결되면 여러 줄).
 GET /api/orders/{주문번호}?code=005930
 → {orderNo, code, status: "open"|"partial"|"filled"|"notFound", orderQty, filledQty, remainingQty, filledPrice}
   세 주소 모두 권한 balance, buy, sell 중 하나.
@@ -252,6 +374,13 @@ POST /api/orders/buy, POST /api/orders/sell
 POST /api/orders/cancel   본문: {"orderNo": "0000123", "code": "005930", "qty": 0}                  (qty 0 이나 생략 = 남은 수량 전부)
 POST /api/orders/modify   본문: {"orderNo": "0000123", "code": "005930", "qty": 0, "price": 74000}  (price = 새 가격)
   권한 buy 나 sell. "confirm" 없이는 미리보기만, "confirm": true 로 실제 전송. outcome 은 매수·매도와 같고, orderNo 는 새 주문번호입니다.
+
+POST /api/reservations/buy (권한 buy), POST /api/reservations/sell (권한 sell)   (kt03311, kt03312, 일반 예약만)
+본문: {"code": "005930", "qty": 10, "type": "limit", "price": 75000} 또는 {"code": "005930", "qty": 10, "type": "market"}
+  "confirm" 없이는 미리보기만. 접수되면 {"outcome": "accepted", "seq"(예약번호), "registeredDate", "message"} (orderNo 와 fill 없음).
+  outcome 은 매수·매도와 같고, 같은 예약을 10초 안에 다시 confirm 하면 409.
+POST /api/reservations/cancel   본문: {"seq": "0000003", "registeredDate": "20261211", "orderDate": "20261211", "kind": "1"}   (kt03313, 권한 buy 나 sell)
+  값은 reserved(주문일 없이) 결과를 그대로 씁니다. "confirm" 없이는 미리보기만.
 
 GET  /api/conditions                → {"conditions": [{"seq": "0", "name": "급등주"}, ...]}
 POST /api/conditions/{seq}/search   → {"seq", "items": [{code, name, price, change, changeRate(%), volume}], "truncated"}

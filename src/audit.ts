@@ -14,8 +14,11 @@ export interface OrderEntry {
   userId: string;
   userName: string;
   mode: Mode;
-  /** buy 매수, sell 매도, cancel 취소, modify 정정 (예전 기록에는 buy, sell 만 있음) */
-  side: 'buy' | 'sell' | 'cancel' | 'modify';
+  /**
+   * buy 매수, sell 매도, cancel 취소, modify 정정, reserve-buy 예약매수, reserve-sell 예약매도, reserve-cancel 예약취소
+   * (예전 기록에는 buy, sell 만 있음)
+   */
+  side: 'buy' | 'sell' | 'cancel' | 'modify' | 'reserve-buy' | 'reserve-sell' | 'reserve-cancel';
   code: string;
   /** 취소·정정에서 0 = 남은 수량 전부 */
   qty: number;
@@ -25,10 +28,13 @@ export interface OrderEntry {
   price: number | null;
   /** accepted = 키움 접수, rejected = 키움 거절, unknown = 응답을 못 받아 모름 */
   outcome: 'accepted' | 'rejected' | 'unknown';
+  /** 주문번호. 예약매수·예약매도는 예약번호 */
   orderNo: string | null;
   message: string;
-  /** 취소·정정한 원래 주문번호 */
+  /** 취소·정정한 원래 주문번호. 예약취소는 취소한 예약번호 */
   originalOrderNo?: string;
+  /** 예약주문의 등록일자 (키움 rgst_dt) */
+  registeredDate?: string;
 }
 
 export class OrderLog {

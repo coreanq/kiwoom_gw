@@ -174,3 +174,91 @@ test('the client runs the new commands; cancel stays a preview until --confirm; 
     close();
   }
 });
+
+test('the client has a function and a usage line for every added command', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  for (const fn of ['investors', 'investors_total', 'market_investors', 'strength', 'after_hours', 'short', 'credit', 'rank', 'themes', 'theme',
+    'sectors', 'sector', 'sector_investors', 'etf', 'etf_list', 'news', 'news_detail', 'history', 'pnl', 'pnl_today', 'journal', 'reserved',
+    'reserve_buy', 'reserve_sell', 'reserve_cancel', 'probe']) {
+    assert.match(py, new RegExp(`^def ${fn}\\(`, 'm'), `defines ${fn}()`);
+  }
+  for (const cmd of ['investors ', 'investors-total ', 'market-investors', 'strength ', 'after-hours ', 'short ', 'credit ', 'rank ', 'themes',
+    'theme ', 'sectors', 'sector ', 'sector-investors', 'etf ', 'etf list', 'news', 'news-detail ', 'history ', 'fills --date', 'pnl ',
+    'pnl-today ', 'journal', 'reserved', 'reserve-buy ', 'reserve-sell ', 'reserve-cancel ', 'probe']) {
+    assert.ok(py.includes(`python3 kiwoom_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
+  }
+  assert.ok(!py.includes('`'), 'no backticks in the Python source');
+});
+
+test('the client runs the added commands with their options', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, fake, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    const okBody = (b: Record<string, unknown>) => ({ body: { return_code: 0, return_msg: '', ...b } });
+    const last = () => fake.apiCalls().at(-1)!;
+
+    fake.reply('/api/dostk/stkinfo', okBody({ stk_invsr_orgn: [] }));
+    const inv = await run(['investors', '005930', '--by', 'qty', '--date', '20261201', '--count', '5'], cred);
+    assert.equal(inv.code, 0, inv.err);
+    assert.deepEqual(last().body, { dt: '20261201', stk_cd: '005930', amt_qty_tp: '2', trde_tp: '0', unit_tp: '1' });
+
+    fake.reply('/api/dostk/rkinfo', okBody({ pred_pre_flu_rt_upper: [] }));
+    const rank = await run(['rank', 'change', '--direction', 'down', '--market', 'kosdaq', '--count', '5'], cred);
+    assert.equal(rank.code, 0, rank.err);
+    assert.equal(last().headers['api-id'], 'ka10027');
+    assert.equal(last().body.sort_tp, '3');
+    assert.equal(last().body.mrkt_tp, '101');
+
+    fake.reply('/api/dostk/etf', okBody({ etfall_mrpr: [] }));
+    assert.equal((await run(['etf', 'list'], cred)).code, 0);
+    assert.equal(last().headers['api-id'], 'ka40004');
+
+    fake.reply('/api/dostk/acnt', okBody({ acnt_ord_cntr_prst_array: [] }));
+    const fills = await run(['fills', '--date', '20261201'], cred);
+    assert.equal(fills.code, 0, fills.err);
+    assert.equal(last().headers['api-id'], 'kt00009');
+
+    fake.reply('/api/dostk/acnt', okBody({ trst_ovrl_trde_prps_array: [] }));
+    const hist = await run(['history', '20261101', '20261130', '--type', 'buy'], cred);
+    assert.equal(hist.code, 0, hist.err);
+    assert.equal(last().body.tp, '4');
+
+    const before = fake.apiCalls().length;
+    const preview = await run(['reserve-buy', '005930', '1', '75000'], cred);
+    assert.equal(preview.code, 0, preview.err);
+    assert.equal(JSON.parse(preview.out).preview, true);
+    assert.equal(fake.apiCalls().length, before, 'a reservation preview sends nothing');
+
+    fake.reply('/api/dostk/ordr', okBody({ rgst_dt: '20261211', rgst_seq: '0000010' }));
+    const reserved = await run(['reserve-buy', '005930', '1', '--confirm'], cred);
+    assert.equal(reserved.code, 0, reserved.err);
+    assert.equal(JSON.parse(reserved.out).seq, '0000010');
+    assert.deepEqual(last().body, { rsrv_ord_tp: '1', trde_tp: '03', stk_cd: '005930', ord_qty: '1', dmst_stex_tp: 'KRX' });
+
+    fake.reply('/api/dostk/ordr', okBody({}));
+    const cancel = await run(['reserve-cancel', '0000010', '20261211', '20261211', '--confirm'], cred);
+    assert.equal(cancel.code, 0, cancel.err);
+    assert.deepEqual(last().body, { ord_dt: '20261211', rgst_dt: '20261211', rgst_seq: '0000010', rsrv_ord_tp: '1' });
+
+    for (const args of [['rank'], ['reserve-buy', '005930', 'ten'], ['chart', '005930', 'day', '--by', 'qty'], ['etf'], ['probe', 'x'],
+      ['reserve-cancel', '1', '20261211'], ['fills', '--count', '3']]) {
+      assert.equal((await run(args, cred)).code, 2, args.join(' '));
+    }
+  } finally {
+    close();
+  }
+});
+
+test('a confirmed reservation that loses the connection points to reserved, not orders', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  close();
+  const cred = `${token}.APPKEY-1.SECRET-1`;
+  for (const args of [['reserve-sell', '005930', '1', '--confirm'], ['reserve-cancel', '0000010', '20261211', '20261211', '--confirm']]) {
+    const r = await run(args, cred);
+    assert.equal(r.code, 3, args.join(' '));
+    assert.match(r.err, /접수됐는지 모릅니다[^\n]*다시 보내지 마세요[^\n]*reserved/, `${args[0]} warns not to resend and to check reserved`);
+  }
+});

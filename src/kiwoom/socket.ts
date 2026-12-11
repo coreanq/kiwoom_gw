@@ -14,6 +14,13 @@ export interface Socket {
 
 export type OpenSocket = (url: string, timeoutMs: number) => Promise<Socket>;
 
+/** next() 가 시간 안에 메시지를 못 받음 (연결은 살아 있을 수 있다) */
+export class SocketTimeout extends KiwoomError {
+  constructor() {
+    super('키움 웹소켓 응답 시간 초과');
+  }
+}
+
 export const openWs: OpenSocket = (url, timeoutMs) =>
   new Promise((resolve, reject) => {
     const ws = new WebSocket(url, { handshakeTimeout: timeoutMs });
@@ -62,7 +69,7 @@ export const openWs: OpenSocket = (url, timeoutMs) =>
           return new Promise((res, rej) => {
             const timer = setTimeout(() => {
               waiter = null;
-              rej(new KiwoomError('키움 웹소켓 응답 시간 초과'));
+              rej(new SocketTimeout());
             }, ms);
             waiter = { resolve: res, reject: rej, timer };
           });

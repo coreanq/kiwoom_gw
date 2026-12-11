@@ -148,10 +148,13 @@ function userCard(u: User): string {
 </div>`;
 }
 
-const SIDE_LABELS: Record<OrderEntry['side'], string> = { buy: '매수', sell: '매도', cancel: '취소', modify: '정정' };
+const SIDE_LABELS: Record<OrderEntry['side'], string> = {
+  buy: '매수', sell: '매도', cancel: '취소', modify: '정정', 'reserve-buy': '예약매수', 'reserve-sell': '예약매도', 'reserve-cancel': '예약취소',
+};
 
-/** 유형 칸: 매수·매도는 주문 유형(과 가격), 취소·정정은 원주문 번호 (정정은 새 가격) */
+/** 유형 칸: 매수·매도(예약 포함)는 주문 유형(과 가격), 취소·정정은 원주문 번호 (정정은 새 가격), 예약취소는 예약번호 */
 function orderKind(o: OrderEntry): string {
+  if (o.side === 'reserve-cancel') return `예약번호 ${esc(o.originalOrderNo ?? '')}${o.registeredDate ? ` (등록일 ${esc(o.registeredDate)})` : ''}`;
   if (o.side === 'cancel') return `원주문 ${esc(o.originalOrderNo ?? '')}`;
   if (o.side === 'modify') return `원주문 ${esc(o.originalOrderNo ?? '')} → ${esc(o.price)}`;
   const t = o.type ? ORDER_TYPES[o.type] : undefined;
@@ -166,7 +169,7 @@ function orderTable(orders: OrderEntry[]): string {
   const rows = orders
     .map(
       (o) => `<tr><td>${esc(kst(o.at))}</td><td>${esc(o.userName)}</td><td>${MODE_LABELS[o.mode]}</td>
-<td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
+<td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${o.side === 'reserve-cancel' ? '-' : amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
 <td>${orderKind(o)}</td><td>${outcome[o.outcome]}</td>
 <td>${esc(o.orderNo ?? '')}</td><td>${esc(o.message)}</td></tr>`,
     )

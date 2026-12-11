@@ -6,7 +6,9 @@ import type { KiwoomCreds } from './auth.ts';
 import type { OrderEntry, OrderLog, OrderType } from './audit.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import { listConditions, searchCondition } from './kiwoom/condition.ts';
+import { probeRealtime } from './kiwoom/probe.ts';
 import type { User } from './store.ts';
+import type { TrGate } from './tr-gate.ts';
 
 export interface Ctx {
   client: KiwoomClient;
@@ -25,31 +27,39 @@ export function parseCode(raw: string): string {
   return code;
 }
 
-/** "+75000", "-00000100", "000021850" → 숫자. 빈 값은 null */
-function num(v: unknown): number | null {
+/** "+75000", "-00000100", "000021850" → 숫자. 키움 예시의 "--28837" 은 음수로 읽는다. 빈 값은 null */
+export function num(v: unknown): number | null {
   if (v === undefined || v === null) return null;
-  const s = String(v).trim();
+  const s = String(v).trim().replace(/^--/, '-');
   if (s === '') return null;
   const n = Number(s);
-  return Number.isFinite(n) ? n : null;
+  if (!Number.isFinite(n)) return null;
+  return n === 0 ? 0 : n; // "-0" → 0
 }
 
 /** 가격 필드의 부호는 전일 대비 방향이라 크기만 쓴다 */
-function price(v: unknown): number | null {
+export function price(v: unknown): number | null {
   const n = num(v);
   return n === null ? null : Math.abs(n);
 }
 
+/** 소수점을 빼고 100배로 주는 값("+698" = 6.98). 소수점이 이미 있으면 그대로 읽는다 */
+export function hundredths(v: unknown): number | null {
+  const n = num(v);
+  if (n === null) return null;
+  return String(v).includes('.') ? n : n / 100;
+}
+
 /** "A005930" → "005930" */
-function stripPrefix(code: unknown): string {
+export function stripPrefix(code: unknown): string {
   return String(code ?? '').trim().replace(/^[AJQ](?=[0-9A-Z]{6}$)/, '');
 }
 
-function call(ctx: Ctx, apiId: string, path: string, body: Record<string, unknown>, nextKey?: string) {
+export function call(ctx: Ctx, apiId: string, path: string, body: Record<string, unknown>, nextKey?: string) {
   return ctx.client.call(ctx.user.id, ctx.user.mode, ctx.creds, { apiId, path, body, nextKey });
 }
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 const ACNT = '/api/dostk/acnt';
 const CHART = '/api/dostk/chart';
@@ -57,22 +67,25 @@ const STKINFO = '/api/dostk/stkinfo';
 
 /**
  * 연속조회로 목록(listKey)을 모은다. limit 개를 모으거나 maxPages 쪽에 닿으면 멈춘다.
- * truncated = 키움에 더 있는데 쪽수 한도로 멈춤 (limit 개를 다 모은 것은 잘린 것이 아님)
+ * truncated = 키움에 더 있는데 쪽수 한도로 멈춤 (limit 개를 다 모은 것은 잘린 것이 아님).
+ * first = 첫 쪽 응답 전체 (목록 밖의 합계 칸을 읽을 때)
  */
-async function pagedRows(
+export async function pagedRows(
   ctx: Ctx, apiId: string, path: string, body: Record<string, unknown>, listKey: string,
   opts: { limit?: number; maxPages?: number } = {},
-): Promise<{ rows: Row[]; truncated: boolean }> {
+): Promise<{ rows: Row[]; truncated: boolean; first: Row }> {
   const maxPages = opts.maxPages ?? MAX_PAGES;
   const rows: Row[] = [];
+  let first: Row | null = null;
   let nextKey: string | undefined;
   for (let page = 0; ; page += 1) {
     const r = await call(ctx, apiId, path, body, nextKey);
+    first ??= r.data;
     const list = r.data[listKey];
     if (Array.isArray(list)) rows.push(...(list as Row[]));
-    if (opts.limit !== undefined && rows.length >= opts.limit) return { rows: rows.slice(0, opts.limit), truncated: false };
-    if (r.contYn !== 'Y' || !r.nextKey) return { rows, truncated: false };
-    if (page + 1 >= maxPages) return { rows, truncated: true };
+    if (opts.limit !== undefined && rows.length >= opts.limit) return { rows: rows.slice(0, opts.limit), truncated: false, first };
+    if (r.contYn !== 'Y' || !r.nextKey) return { rows, truncated: false, first };
+    if (page + 1 >= maxPages) return { rows, truncated: true, first };
     nextKey = r.nextKey;
   }
 }
@@ -83,10 +96,36 @@ export function kstDate(ms: number): string {
 }
 
 /** 숫자 문자열만 정수로. 없으면 null, 형식이 틀리면 InputError */
-function intParam(raw: string | undefined, message: string): number | null {
+export function intParam(raw: string | undefined, message: string): number | null {
   if (raw === undefined || raw === '') return null;
   if (!/^\d{1,9}$/.test(raw)) throw new InputError(message);
   return Number(raw);
+}
+
+export type Query = Record<string, string | undefined>;
+
+export const str = (v: unknown) => String(v ?? '').trim();
+
+/** 선택 날짜 YYYYMMDD. 없으면 null */
+export function dateParam(raw: string | undefined, name: string): string | null {
+  if (raw === undefined || raw === '') return null;
+  if (!/^\d{8}$/.test(raw)) throw new InputError(`날짜(${name})는 YYYYMMDD 8자리입니다 (예: 20260105).`);
+  return raw;
+}
+
+export function periodParams(q: Query, today: string, defaultFrom: string | null) {
+  const from = dateParam(q.from, 'from') ?? defaultFrom;
+  if (from === null) throw new InputError('시작일 from(YYYYMMDD)을 넣으세요.');
+  const to = dateParam(q.to, 'to') ?? today;
+  if (from > to) throw new InputError('시작일(from)이 종료일(to)보다 늦습니다.');
+  return { from, to };
+}
+
+/** 표에 있는 이름만 받는다. 없으면 기본값 */
+export function choice<T extends string>(raw: string | undefined, allowed: readonly T[], def: T, name: string): T {
+  if (raw === undefined || raw === '') return def;
+  if (!(allowed as readonly string[]).includes(raw)) throw new InputError(`${name} 값은 ${allowed.join(', ')} 중 하나입니다.`);
+  return raw as T;
 }
 
 /** 이 키움 키(토큰)에 연결된 계좌번호 (ka00001). 키움 주문 요청에는 계좌 칸이 없어 이 계좌로 나간다 */
@@ -117,6 +156,9 @@ export async function stockInfo(ctx: Ctx, code: string) {
     pbr: num(d.pbr),
     eps: num(d.eps),
     roe: num(d.roe),
+    sales: num(d.sale_amt), // 매출액, 억원
+    operatingProfit: num(d.bus_pro), // 영업이익, 억원
+    netIncome: num(d.cup_nga), // 당기순이익, 억원
   };
 }
 
@@ -565,14 +607,24 @@ function isDuplicate(tools: OrderTools, key: string): boolean {
 
 type LogBase = Omit<OrderEntry, 'outcome' | 'orderNo' | 'message'>;
 
+/** 접수 응답에서 기록할 번호(log)와 돌려줄 번호(reply). 보통 주문은 주문번호, 예약주문은 예약번호·등록일 */
+type Receipt<R> = (data: Row) => { log: Pick<OrderEntry, 'orderNo' | 'registeredDate'>; reply: R };
+
+const orderReceipt: Receipt<{ orderNo: string | null }> = (d) => {
+  const orderNo = String(d.ord_no ?? '') || null;
+  return { log: { orderNo }, reply: { orderNo } };
+};
+
 /** 주문 요청을 한 번만 보내고 결과를 기록한다. 실패해도 다시 보내지 않는다 */
-async function sendOrder<S>(ctx: Ctx, apiId: string, body: Record<string, unknown>, base: LogBase, summary: S, log: OrderLog, unknownMsg: string) {
+async function sendOrder<S, R>(
+  ctx: Ctx, apiId: string, body: Record<string, unknown>, base: LogBase, summary: S, log: OrderLog, unknownMsg: string, receipt: Receipt<R>,
+) {
   try {
-    const { data } = await call(ctx, apiId, '/api/dostk/ordr', body);
-    const orderNo = String(data.ord_no ?? '') || null;
+    const { data } = await call(ctx, apiId, ORDR, body);
+    const r = receipt(data);
     const message = String(data.return_msg ?? '');
-    log.append({ ...base, outcome: 'accepted', orderNo, message });
-    return { status: 200 as const, body: { ok: true as const, outcome: 'accepted' as const, orderNo, message, order: summary } };
+    log.append({ ...base, outcome: 'accepted', ...r.log, message });
+    return { status: 200 as const, body: { ok: true as const, outcome: 'accepted' as const, ...r.reply, message, order: summary } };
   } catch (e) {
     // 키움이 코드로 거절한 경우만 "거절". 그 밖(시간 초과·네트워크·5xx)은 접수 여부를 모른다
     if (e instanceof KiwoomError && e.returnCode !== null) {
@@ -641,7 +693,7 @@ export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInp
     ord_qty: String(order.qty),
     ord_uv: order.price === null ? '' : String(order.price),
     trde_tp: ORDER_TYPES[order.type].trdeTp,
-  }, base, summary, tools.log, UNKNOWN_MSG);
+  }, base, summary, tools.log, UNKNOWN_MSG, orderReceipt);
   if (sent.status !== 200) return sent;
   // 접수 기록을 남긴 뒤에 확인한다
   return { status: sent.status, body: { ...sent.body, fill: await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs) } };
@@ -706,8 +758,152 @@ export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInpu
   };
   const target = { dmst_stex_tp: 'KRX', orig_ord_no: input.orderNo, stk_cd: input.code };
   return action === 'cancel'
-    ? sendOrder(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, base, summary, tools.log, AMEND_UNKNOWN_MSG)
-    : sendOrder(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, base, summary, tools.log, AMEND_UNKNOWN_MSG);
+    ? sendOrder(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, base, summary, tools.log, AMEND_UNKNOWN_MSG, orderReceipt)
+    : sendOrder(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, base, summary, tools.log, AMEND_UNKNOWN_MSG, orderReceipt);
+}
+
+// ── 예약주문 ─────────────────────────────────────────
+
+const ORDR = '/api/dostk/ordr';
+
+/** 예약 내역 한 줄. 미처리 내역(kt03318)과 날짜별 내역(kt03317, daily)은 칸이 조금 다르다 */
+function reservationRow(r: Row, daily: boolean) {
+  const sideName = str(r.slby_tp_nm);
+  return {
+    seq: str(r.rgst_seq),
+    registeredDate: daily ? null : str(r.rgst_dt) || null,
+    orderDate: str(r.ord_dt),
+    requestedDate: str(r.rsrv_rgst_dt),
+    kind: str(r.rsrv_ord_tp),
+    kindName: str(r.rsrv_ord_tp_nm),
+    side: sideName.includes('매수') ? 'buy' : sideName.includes('매도') ? 'sell' : null,
+    code: stripPrefix(r.stk_cd),
+    name: str(r.stk_nm),
+    qty: num(r.orig_ord_qty),
+    price: price(daily ? r.ord_uv : r.orig_ord_uv),
+    typeName: str(r.trde_tp_nm),
+    filledQty: num(r.accm_cntr_qty),
+    status: str(r.proc_cntn),
+    orderNo: daily ? str(r.ord_no) || null : null,
+  };
+}
+
+/**
+ * 예약 내역. 날짜가 없으면 아직 주문으로 안 나간 예약(kt03318 미처리), 있으면 그날을 주문일로 한 예약 전체(kt03317).
+ * 키움 호출 한도가 초당 1회라 gate 로 줄을 세운다
+ */
+export async function reservations(ctx: Ctx, gate: TrGate, date: string | null) {
+  const apiId = date ? 'kt03317' : 'kt03318';
+  // base_dt_tp 0 = 주문전송일 기준, qry_tp 1 = 미처리, rsrv_ord_tp 0 = 전체
+  const body = date ? { ord_dt: date, rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' } : { base_dt_tp: '0', qry_tp: '1', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
+  const { rows, truncated } = await gate.run(`${ctx.user.id}|${apiId}`, () => pagedRows(ctx, apiId, ORDR, body, 'result_list', { maxPages: 1 }));
+  return { date, reservations: rows.map((r) => reservationRow(r, date !== null)), truncated };
+}
+
+/** 예약주문 매매구분: 00 지정가, 03 시장가 (보통 주문의 trde_tp 와 코드가 다르다) */
+const RESERVE_TRDE_TP: Partial<Record<OrderType, string>> = { limit: '00', market: '03' };
+
+export function parseReservation(body: unknown): OrderInput {
+  const order = parseOrder(body);
+  if (!Object.hasOwn(RESERVE_TRDE_TP, order.type)) throw new InputError("예약주문 type 은 'limit'(지정가) 또는 'market'(시장가)만 됩니다.");
+  return order;
+}
+
+const RESERVE_PREVIEW_MSG = '아직 예약하지 않았습니다. 예약은 다음 거래일 장 시작 전(KRX 08:20)에 실제 주문으로 나가고, 그때 잔고·주문가능금액을 확인해 '
+  + '거부될 수 있습니다 (예약 받는 시간 16:00~다음 거래일 07:30). 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 예약됩니다.';
+const RESERVE_UNKNOWN_MSG = '키움 응답을 받지 못해 예약이 접수됐는지 알 수 없습니다. 다시 보내지 말고, reserved 로 예약 내역을 먼저 확인한 뒤 사용자에게 물어보세요.';
+const RESERVE_DUPLICATE_MSG = '같은 예약(종목·수량·유형·가격)을 10초 안에 다시 보내서 막았습니다. 키움에는 보내지 않았습니다. '
+  + '앞 예약이 들어갔는지 reserved 로 먼저 확인하고, 정말 한 번 더 예약하려면 사용자에게 확인받은 뒤 잠시 후 다시 보내세요.';
+
+const reserveReceipt: Receipt<{ seq: string | null; registeredDate: string | null }> = (d) => {
+  const seq = str(d.rgst_seq) || null;
+  const registeredDate = str(d.rgst_dt) || null;
+  return { log: { orderNo: seq, ...(registeredDate ? { registeredDate } : {}) }, reply: { seq, registeredDate } };
+};
+
+/**
+ * 예약 매수(kt03311)·매도(kt03312), 일반 예약만 (기간 예약은 받지 않음).
+ * 매수·매도와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다. 접수 = 예약 등록일 뿐이라 체결 확인은 하지 않는다
+ */
+export async function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools) {
+  const summary = { side, code: order.code, qty: order.qty, type: order.type, price: order.price, mode: ctx.user.mode };
+  if (!order.confirm) {
+    return { status: 200 as const, body: { preview: true, order: summary, typeName: ORDER_TYPES[order.type].name, message: RESERVE_PREVIEW_MSG } };
+  }
+  if (isDuplicate(tools, [ctx.user.id, `reserve-${side}`, order.code, order.qty, order.type, order.price ?? ''].join('|'))) {
+    return { status: 409 as const, body: { ok: false, error: RESERVE_DUPLICATE_MSG, order: summary } };
+  }
+  const base: LogBase = {
+    at: new Date().toISOString(),
+    userId: ctx.user.id,
+    userName: ctx.user.name,
+    mode: ctx.user.mode,
+    side: side === 'buy' ? 'reserve-buy' : 'reserve-sell',
+    code: order.code,
+    qty: order.qty,
+    type: order.type,
+    price: order.price,
+  };
+  // rsrv_ord_tp 1 = 일반 예약. 시장가는 가격 칸을 보내지 않는다
+  const body: Record<string, string> = { rsrv_ord_tp: '1', trde_tp: RESERVE_TRDE_TP[order.type]!, stk_cd: order.code, ord_qty: String(order.qty) };
+  if (order.price !== null) body.ord_uv = String(order.price);
+  body.dmst_stex_tp = 'KRX';
+  return sendOrder(ctx, side === 'buy' ? 'kt03311' : 'kt03312', body, base, summary, tools.log, RESERVE_UNKNOWN_MSG, reserveReceipt);
+}
+
+export interface ReserveCancelInput {
+  seq: string;
+  registeredDate: string;
+  orderDate: string;
+  /** 예약구분 1 일반, 2·3 기간예약 */
+  kind: string;
+  confirm: boolean;
+}
+
+export function parseReserveCancel(body: unknown): ReserveCancelInput {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  const seq = String(b.seq ?? '').trim();
+  if (!/^\d{1,7}$/.test(seq)) throw new InputError('seq(예약번호)는 숫자입니다. reserved 결과의 seq 를 그대로 쓰세요.');
+  const date = (v: unknown, name: string) => {
+    const s = String(v ?? '').trim();
+    if (!/^\d{8}$/.test(s)) throw new InputError(`${name} 값은 YYYYMMDD 8자리입니다. reserved 결과의 값을 그대로 쓰세요.`);
+    return s;
+  };
+  const kind = String(b.kind ?? '1').trim();
+  if (!['1', '2', '3'].includes(kind)) throw new InputError('kind(예약구분)는 1(일반), 2·3(기간예약) 중 하나입니다. reserved 결과의 kind 를 그대로 쓰세요.');
+  return { seq, registeredDate: date(b.registeredDate, 'registeredDate'), orderDate: date(b.orderDate, 'orderDate'), kind, confirm: parseConfirm(b.confirm) };
+}
+
+const RESERVE_CANCEL_UNKNOWN_MSG = '키움 응답을 받지 못해 예약 취소가 접수됐는지 알 수 없습니다. 다시 보내지 말고, reserved 로 예약 내역을 먼저 확인한 뒤 사용자에게 물어보세요.';
+
+/** 예약 취소 (kt03313). 취소와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다 */
+export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, tools: OrderTools) {
+  const summary = { action: 'cancel', seq: input.seq, registeredDate: input.registeredDate, orderDate: input.orderDate, kind: input.kind, mode: ctx.user.mode };
+  if (!input.confirm) {
+    return {
+      status: 200 as const,
+      body: {
+        preview: true,
+        order: summary,
+        message: '아직 예약을 취소하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 취소됩니다.',
+      },
+    };
+  }
+  const base: LogBase = {
+    at: new Date().toISOString(),
+    userId: ctx.user.id,
+    userName: ctx.user.name,
+    mode: ctx.user.mode,
+    side: 'reserve-cancel',
+    code: '',
+    qty: 0,
+    type: null,
+    price: null,
+    originalOrderNo: input.seq,
+    registeredDate: input.registeredDate,
+  };
+  const body = { ord_dt: input.orderDate, rgst_dt: input.registeredDate, rgst_seq: input.seq, rsrv_ord_tp: input.kind };
+  return sendOrder(ctx, 'kt03313', body, base, summary, tools.log, RESERVE_CANCEL_UNKNOWN_MSG, () => ({ log: { orderNo: null }, reply: {} }));
 }
 
 export function parseSeq(raw: string): string {
@@ -724,4 +920,33 @@ export async function conditionList(ctx: Ctx) {
 export async function conditionSearch(ctx: Ctx, seq: string) {
   const result = await ctx.client.wsSession(ctx.user.id, ctx.user.mode, ctx.creds, (s, deadline) => searchCondition(s, seq, deadline));
   return { seq, ...result };
+}
+
+/** "2026-12-11 09:30:00 KST" */
+const kstText = (ms: number) => `${new Date(ms + 9 * 3600_000).toISOString().replace('T', ' ').slice(0, 19)} KST`;
+
+/**
+ * 실시간 접속 확인 (주문·조건검색 없음): 토큰 시각, 실시간 항목 00 등록 가능 여부, 같은 토큰으로 두 접속.
+ * 토큰 값 자체는 돌려주지 않는다
+ */
+export async function realtimeProbe(ctx: Ctx, waitMs: number) {
+  return ctx.client.probeSession(ctx.user.id, ctx.user.mode, ctx.creds, async (p) => {
+    const result = await probeRealtime({ open: p.open, token: p.token, deadline: p.deadline, waitMs });
+    return {
+      token: {
+        issuedAt: kstText(p.issuedAt),
+        expiresAt: kstText(p.expiresAt),
+        expiresDt: p.expiresDt,
+        explanation: 'issuedAt 은 이 중계 서버가 키움에서 토큰을 받은 시각, expiresDt 는 키움이 알려 준 만료 시각(KST) 그대로입니다.',
+      },
+      register: {
+        ...result.register,
+        explanation: result.register.ok
+          ? '실시간 항목 00(주문체결) 등록을 키움이 받아들였습니다 (return_code 0). 확인만 하고 바로 해지했습니다.'
+          : '실시간 항목 00(주문체결) 등록이 되지 않았습니다. message 에 이유가 있습니다.',
+      },
+      twoSessions: result.twoSessions,
+      explanation: '확인만 했습니다. 주문이나 조건검색은 하지 않았고, 연 접속은 모두 닫았습니다.',
+    };
+  });
 }

@@ -1,0 +1,2538 @@
+{
+ "_about": "키움 REST API 명세에서 뽑은 TR 별 경로, 요청 필드, 응답 필드, 목록 키 (예시가 아니라 필드 표 기준). 출처: 키움 GitHub 명세(kiwoom_api_spec.json), 없으면 키움 OpenAPI 포털 표. 스크립트로 생성한 것이니 손으로 고치지 마세요.",
+ "trs": {
+  "ka00001": {
+   "path": "/api/dostk/acnt",
+   "request": [],
+   "required": [],
+   "response": [
+    "acctNo"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka07020": {
+   "path": "/api/dostk/news",
+   "request": [
+    "ssil",
+    "nwgbcd",
+    "schkwd",
+    "jbbsgb",
+    "stk_cd"
+   ],
+   "required": [],
+   "response": [],
+   "lists": {
+    "result_list": [
+     "ssil",
+     "ctim",
+     "nwck",
+     "nwgbcd",
+     "ngbcd",
+     "stk_cd",
+     "nwobj",
+     "nwissr",
+     "nwissgb",
+     "hnam",
+     "nwadgb"
+    ]
+   },
+   "source": "portal"
+  },
+  "ka07021": {
+   "path": "/api/dostk/news",
+   "request": [
+    "dsgb",
+    "ssil",
+    "nwck",
+    "nwgbcd",
+    "ngbcd"
+   ],
+   "required": [
+    "ssil",
+    "nwck",
+    "nwgbcd",
+    "ngbcd"
+   ],
+   "response": [
+    "nwbdy",
+    "ssil",
+    "ctim",
+    "nwck",
+    "nwgbcd",
+    "ngbcd",
+    "stk_cd",
+    "hnam",
+    "nwobj",
+    "nwissr",
+    "nwissgb",
+    "nwadgb"
+   ],
+   "lists": {},
+   "source": "portal"
+  },
+  "ka10001": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "stk_cd",
+    "stk_nm",
+    "setl_mm",
+    "fav",
+    "cap",
+    "flo_stk",
+    "crd_rt",
+    "oyr_hgst",
+    "oyr_lwst",
+    "mac",
+    "mac_wght",
+    "for_exh_rt",
+    "repl_pric",
+    "per",
+    "eps",
+    "roe",
+    "pbr",
+    "ev",
+    "bps",
+    "sale_amt",
+    "bus_pro",
+    "cup_nga",
+    "250hgst",
+    "250lwst",
+    "high_pric",
+    "open_pric",
+    "low_pric",
+    "upl_pric",
+    "lst_pric",
+    "base_pric",
+    "exp_cntr_pric",
+    "exp_cntr_qty",
+    "250hgst_pric_dt",
+    "250hgst_pric_pre_rt",
+    "250lwst_pric_dt",
+    "250lwst_pric_pre_rt",
+    "cur_prc",
+    "pre_sig",
+    "pred_pre",
+    "flu_rt",
+    "trde_qty",
+    "trde_pre",
+    "fav_unit",
+    "dstr_stk",
+    "dstr_rt"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka10004": {
+   "path": "/api/dostk/mrkcond",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "bid_req_base_tm",
+    "sel_10th_pre_req_pre",
+    "sel_10th_pre_req",
+    "sel_10th_pre_bid",
+    "sel_9th_pre_req_pre",
+    "sel_9th_pre_req",
+    "sel_9th_pre_bid",
+    "sel_8th_pre_req_pre",
+    "sel_8th_pre_req",
+    "sel_8th_pre_bid",
+    "sel_7th_pre_req_pre",
+    "sel_7th_pre_req",
+    "sel_7th_pre_bid",
+    "sel_6th_pre_req_pre",
+    "sel_6th_pre_req",
+    "sel_6th_pre_bid",
+    "sel_5th_pre_req_pre",
+    "sel_5th_pre_req",
+    "sel_5th_pre_bid",
+    "sel_4th_pre_req_pre",
+    "sel_4th_pre_req",
+    "sel_4th_pre_bid",
+    "sel_3th_pre_req_pre",
+    "sel_3th_pre_req",
+    "sel_3th_pre_bid",
+    "sel_2th_pre_req_pre",
+    "sel_2th_pre_req",
+    "sel_2th_pre_bid",
+    "sel_1th_pre_req_pre",
+    "sel_fpr_req",
+    "sel_fpr_bid",
+    "buy_fpr_bid",
+    "buy_fpr_req",
+    "buy_1th_pre_req_pre",
+    "buy_2th_pre_bid",
+    "buy_2th_pre_req",
+    "buy_2th_pre_req_pre",
+    "buy_3th_pre_bid",
+    "buy_3th_pre_req",
+    "buy_3th_pre_req_pre",
+    "buy_4th_pre_bid",
+    "buy_4th_pre_req",
+    "buy_4th_pre_req_pre",
+    "buy_5th_pre_bid",
+    "buy_5th_pre_req",
+    "buy_5th_pre_req_pre",
+    "buy_6th_pre_bid",
+    "buy_6th_pre_req",
+    "buy_6th_pre_req_pre",
+    "buy_7th_pre_bid",
+    "buy_7th_pre_req",
+    "buy_7th_pre_req_pre",
+    "buy_8th_pre_bid",
+    "buy_8th_pre_req",
+    "buy_8th_pre_req_pre",
+    "buy_9th_pre_bid",
+    "buy_9th_pre_req",
+    "buy_9th_pre_req_pre",
+    "buy_10th_pre_bid",
+    "buy_10th_pre_req",
+    "buy_10th_pre_req_pre",
+    "tot_sel_req_jub_pre",
+    "tot_sel_req",
+    "tot_buy_req",
+    "tot_buy_req_jub_pre",
+    "ovt_sel_req_pre",
+    "ovt_sel_req",
+    "ovt_buy_req",
+    "ovt_buy_req_pre"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka10013": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "stk_cd",
+    "dt",
+    "qry_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "dt",
+    "qry_tp"
+   ],
+   "response": [],
+   "lists": {
+    "crd_trde_trend": [
+     "dt",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "trde_qty",
+     "new",
+     "rpya",
+     "remn",
+     "amt",
+     "pre",
+     "shr_rt",
+     "remn_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10014": {
+   "path": "/api/dostk/shsa",
+   "request": [
+    "stk_cd",
+    "tm_tp",
+    "strt_dt",
+    "end_dt"
+   ],
+   "required": [
+    "stk_cd",
+    "strt_dt",
+    "end_dt"
+   ],
+   "response": [],
+   "lists": {
+    "shrts_trnsn": [
+     "dt",
+     "close_pric",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "trde_qty",
+     "shrts_qty",
+     "ovr_shrts_qty",
+     "trde_wght",
+     "shrts_trde_prica",
+     "shrts_avg_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10023": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "sort_tp",
+    "tm_tp",
+    "trde_qty_tp",
+    "tm",
+    "stk_cnd",
+    "pric_tp",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "sort_tp",
+    "tm_tp",
+    "trde_qty_tp",
+    "stk_cnd",
+    "pric_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "trde_qty_sdnin": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "prev_trde_qty",
+     "now_trde_qty",
+     "sdnin_qty",
+     "sdnin_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10027": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "sort_tp",
+    "trde_qty_cnd",
+    "stk_cnd",
+    "crd_cnd",
+    "updown_incls",
+    "pric_cnd",
+    "trde_prica_cnd",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "sort_tp",
+    "trde_qty_cnd",
+    "stk_cnd",
+    "crd_cnd",
+    "updown_incls",
+    "pric_cnd",
+    "trde_prica_cnd",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "pred_pre_flu_rt_upper": [
+     "stk_cls",
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "sel_req",
+     "buy_req",
+     "now_trde_qty",
+     "cntr_str",
+     "cnt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10029": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "sort_tp",
+    "trde_qty_cnd",
+    "stk_cnd",
+    "crd_cnd",
+    "pric_cnd",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "sort_tp",
+    "trde_qty_cnd",
+    "stk_cnd",
+    "crd_cnd",
+    "pric_cnd",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "exp_cntr_flu_rt_upper": [
+     "stk_cd",
+     "stk_nm",
+     "exp_cntr_pric",
+     "base_pric",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "exp_cntr_qty",
+     "sel_req",
+     "sel_bid",
+     "buy_bid",
+     "buy_req"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10030": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "sort_tp",
+    "mang_stk_incls",
+    "crd_tp",
+    "trde_qty_tp",
+    "pric_tp",
+    "trde_prica_tp",
+    "mrkt_open_tp",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "sort_tp",
+    "mang_stk_incls",
+    "crd_tp",
+    "trde_qty_tp",
+    "pric_tp",
+    "trde_prica_tp",
+    "mrkt_open_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "tdy_trde_qty_upper": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "trde_qty",
+     "pred_rt",
+     "trde_tern_rt",
+     "trde_amt",
+     "opmr_trde_qty",
+     "opmr_pred_rt",
+     "opmr_trde_rt",
+     "opmr_trde_amt",
+     "af_mkrt_trde_qty",
+     "af_mkrt_pred_rt",
+     "af_mkrt_trde_rt",
+     "af_mkrt_trde_amt",
+     "bf_mkrt_trde_qty",
+     "bf_mkrt_pred_rt",
+     "bf_mkrt_trde_rt",
+     "bf_mkrt_trde_amt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10032": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "mang_stk_incls",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "mang_stk_incls",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "trde_prica_upper": [
+     "stk_cd",
+     "now_rank",
+     "pred_rank",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "sel_bid",
+     "buy_bid",
+     "now_trde_qty",
+     "pred_trde_qty",
+     "trde_prica"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10033": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "trde_qty_tp",
+    "stk_cnd",
+    "updown_incls",
+    "crd_cnd",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "trde_qty_tp",
+    "stk_cnd",
+    "updown_incls",
+    "crd_cnd",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "crd_rt_upper": [
+     "stk_infr",
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "crd_rt",
+     "sel_req",
+     "buy_req",
+     "now_trde_qty"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10046": {
+   "path": "/api/dostk/mrkcond",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [],
+   "lists": {
+    "cntr_str_tm": [
+     "cntr_tm",
+     "cur_prc",
+     "pred_pre",
+     "pred_pre_sig",
+     "flu_rt",
+     "trde_qty",
+     "acc_trde_prica",
+     "acc_trde_qty",
+     "cntr_str",
+     "cntr_str_5min",
+     "cntr_str_20min",
+     "cntr_str_60min",
+     "stex_tp"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10047": {
+   "path": "/api/dostk/mrkcond",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [],
+   "lists": {
+    "cntr_str_daly": [
+     "dt",
+     "cur_prc",
+     "pred_pre",
+     "pred_pre_sig",
+     "flu_rt",
+     "trde_qty",
+     "acc_trde_prica",
+     "acc_trde_qty",
+     "cntr_str",
+     "cntr_str_5min",
+     "cntr_str_20min",
+     "cntr_str_60min"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10051": {
+   "path": "/api/dostk/sect",
+   "request": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "base_dt",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "inds_netprps": [
+     "inds_cd",
+     "inds_nm",
+     "cur_prc",
+     "pre_smbol",
+     "pred_pre",
+     "flu_rt",
+     "trde_qty",
+     "sc_netprps",
+     "insrnc_netprps",
+     "invtrt_netprps",
+     "bank_netprps",
+     "jnsinkm_netprps",
+     "endw_netprps",
+     "etc_corp_netprps",
+     "ind_netprps",
+     "frgnr_netprps",
+     "native_trmt_frgnr_netprps",
+     "natn_netprps",
+     "samo_fund_netprps",
+     "orgn_netprps"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10059": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "dt",
+    "stk_cd",
+    "amt_qty_tp",
+    "trde_tp",
+    "unit_tp"
+   ],
+   "required": [
+    "dt",
+    "stk_cd",
+    "amt_qty_tp",
+    "trde_tp",
+    "unit_tp"
+   ],
+   "response": [],
+   "lists": {
+    "stk_invsr_orgn": [
+     "dt",
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "acc_trde_qty",
+     "acc_trde_prica",
+     "ind_invsr",
+     "frgnr_invsr",
+     "orgn",
+     "fnnc_invt",
+     "insrnc",
+     "invtrt",
+     "etc_fnnc",
+     "bank",
+     "penfnd_etc",
+     "samo_fund",
+     "natn",
+     "etc_corp",
+     "natfor"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10061": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "stk_cd",
+    "strt_dt",
+    "end_dt",
+    "amt_qty_tp",
+    "trde_tp",
+    "unit_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "strt_dt",
+    "end_dt",
+    "amt_qty_tp",
+    "trde_tp",
+    "unit_tp"
+   ],
+   "response": [],
+   "lists": {
+    "stk_invsr_orgn_tot": [
+     "ind_invsr",
+     "frgnr_invsr",
+     "orgn",
+     "fnnc_invt",
+     "insrnc",
+     "invtrt",
+     "etc_fnnc",
+     "bank",
+     "penfnd_etc",
+     "samo_fund",
+     "natn",
+     "etc_corp",
+     "natfor"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10063": {
+   "path": "/api/dostk/mrkcond",
+   "request": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "invsr",
+    "frgn_all",
+    "smtm_netprps_tp",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "invsr",
+    "frgn_all",
+    "smtm_netprps_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "opmr_invsr_trde": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "acc_trde_qty",
+     "netprps_amt",
+     "prev_netprps_amt",
+     "buy_amt",
+     "netprps_amt_irds",
+     "buy_amt_irds",
+     "sell_amt",
+     "sell_amt_irds",
+     "netprps_qty",
+     "prev_pot_netprps_qty",
+     "netprps_irds",
+     "buy_qty",
+     "buy_qty_irds",
+     "sell_qty",
+     "sell_qty_irds"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10065": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "trde_tp",
+    "mrkt_tp",
+    "orgn_tp",
+    "amt_qty_tp"
+   ],
+   "required": [
+    "trde_tp",
+    "mrkt_tp",
+    "orgn_tp"
+   ],
+   "response": [],
+   "lists": {
+    "opmr_invsr_trde_upper": [
+     "stk_cd",
+     "stk_nm",
+     "sel_qty",
+     "buy_qty",
+     "netslmt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10072": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "stk_cd",
+    "strt_dt"
+   ],
+   "required": [
+    "strt_dt"
+   ],
+   "response": [],
+   "lists": {
+    "dt_stk_div_rlzt_pl": [
+     "stk_nm",
+     "cntr_qty",
+     "buy_uv",
+     "cntr_pric",
+     "tdy_sel_pl",
+     "pl_rt",
+     "stk_cd",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax",
+     "wthd_alowa",
+     "loan_dt",
+     "crd_tp",
+     "stk_cd_1",
+     "tdy_sel_pl_1"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10073": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "stk_cd",
+    "strt_dt",
+    "end_dt"
+   ],
+   "required": [
+    "strt_dt",
+    "end_dt"
+   ],
+   "response": [],
+   "lists": {
+    "dt_stk_rlzt_pl": [
+     "dt",
+     "tdy_htssel_cmsn",
+     "stk_nm",
+     "cntr_qty",
+     "buy_uv",
+     "cntr_pric",
+     "tdy_sel_pl",
+     "pl_rt",
+     "stk_cd",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax",
+     "wthd_alowa",
+     "loan_dt",
+     "crd_tp"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10074": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "strt_dt",
+    "end_dt"
+   ],
+   "required": [
+    "strt_dt",
+    "end_dt"
+   ],
+   "response": [
+    "tot_buy_amt",
+    "tot_sell_amt",
+    "rlzt_pl",
+    "trde_cmsn",
+    "trde_tax"
+   ],
+   "lists": {
+    "dt_rlzt_pl": [
+     "dt",
+     "buy_amt",
+     "sell_amt",
+     "tdy_sel_pl",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10075": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "all_stk_tp",
+    "trde_tp",
+    "stk_cd",
+    "stex_tp"
+   ],
+   "required": [
+    "all_stk_tp",
+    "trde_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "oso": [
+     "acnt_no",
+     "ord_no",
+     "mang_empno",
+     "stk_cd",
+     "tsk_tp",
+     "ord_stt",
+     "stk_nm",
+     "ord_qty",
+     "ord_pric",
+     "oso_qty",
+     "cntr_tot_amt",
+     "orig_ord_no",
+     "io_tp_nm",
+     "trde_tp",
+     "tm",
+     "cntr_no",
+     "cntr_pric",
+     "cntr_qty",
+     "cur_prc",
+     "sel_bid",
+     "buy_bid",
+     "unit_cntr_pric",
+     "unit_cntr_qty",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax",
+     "ind_invsr",
+     "stex_tp",
+     "stex_tp_txt",
+     "sor_yn",
+     "stop_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10076": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "stk_cd",
+    "qry_tp",
+    "sell_tp",
+    "ord_no",
+    "stex_tp"
+   ],
+   "required": [
+    "qry_tp",
+    "sell_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "cntr": [
+     "ord_no",
+     "stk_nm",
+     "io_tp_nm",
+     "ord_pric",
+     "ord_qty",
+     "cntr_pric",
+     "cntr_qty",
+     "oso_qty",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax",
+     "ord_stt",
+     "trde_tp",
+     "orig_ord_no",
+     "ord_tm",
+     "stk_cd",
+     "stex_tp",
+     "stex_tp_txt",
+     "sor_yn",
+     "stop_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10077": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "tdy_rlzt_pl"
+   ],
+   "lists": {
+    "tdy_rlzt_pl_dtl": [
+     "stk_nm",
+     "cntr_qty",
+     "buy_uv",
+     "cntr_pric",
+     "tdy_sel_pl",
+     "pl_rt",
+     "tdy_trde_cmsn",
+     "tdy_trde_tax",
+     "stk_cd"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10079": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "tic_scope",
+    "upd_stkpc_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "tic_scope",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd",
+    "last_tic_cnt"
+   ],
+   "lists": {
+    "stk_tic_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "cntr_tm",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "pred_pre",
+     "pred_pre_sig"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10080": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "tic_scope",
+    "upd_stkpc_tp",
+    "base_dt"
+   ],
+   "required": [
+    "stk_cd",
+    "tic_scope",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd"
+   ],
+   "lists": {
+    "stk_min_pole_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "cntr_tm",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "pred_pre",
+     "pred_pre_sig"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10081": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd"
+   ],
+   "lists": {
+    "stk_dt_pole_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "trde_prica",
+     "dt",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "pred_pre",
+     "pred_pre_sig",
+     "trde_tern_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10082": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd"
+   ],
+   "lists": {
+    "stk_stk_pole_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "trde_prica",
+     "dt",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "pred_pre",
+     "pred_pre_sig",
+     "trde_tern_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10083": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd"
+   ],
+   "lists": {
+    "stk_mth_pole_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "trde_prica",
+     "dt",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "pred_pre",
+     "pred_pre_sig",
+     "trde_tern_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10087": {
+   "path": "/api/dostk/mrkcond",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "bid_req_base_tm",
+    "ovt_sigpric_sel_bid_jub_pre_5",
+    "ovt_sigpric_sel_bid_jub_pre_4",
+    "ovt_sigpric_sel_bid_jub_pre_3",
+    "ovt_sigpric_sel_bid_jub_pre_2",
+    "ovt_sigpric_sel_bid_jub_pre_1",
+    "ovt_sigpric_sel_bid_qty_5",
+    "ovt_sigpric_sel_bid_qty_4",
+    "ovt_sigpric_sel_bid_qty_3",
+    "ovt_sigpric_sel_bid_qty_2",
+    "ovt_sigpric_sel_bid_qty_1",
+    "ovt_sigpric_sel_bid_5",
+    "ovt_sigpric_sel_bid_4",
+    "ovt_sigpric_sel_bid_3",
+    "ovt_sigpric_sel_bid_2",
+    "ovt_sigpric_sel_bid_1",
+    "ovt_sigpric_buy_bid_1",
+    "ovt_sigpric_buy_bid_2",
+    "ovt_sigpric_buy_bid_3",
+    "ovt_sigpric_buy_bid_4",
+    "ovt_sigpric_buy_bid_5",
+    "ovt_sigpric_buy_bid_qty_1",
+    "ovt_sigpric_buy_bid_qty_2",
+    "ovt_sigpric_buy_bid_qty_3",
+    "ovt_sigpric_buy_bid_qty_4",
+    "ovt_sigpric_buy_bid_qty_5",
+    "ovt_sigpric_buy_bid_jub_pre_1",
+    "ovt_sigpric_buy_bid_jub_pre_2",
+    "ovt_sigpric_buy_bid_jub_pre_3",
+    "ovt_sigpric_buy_bid_jub_pre_4",
+    "ovt_sigpric_buy_bid_jub_pre_5",
+    "ovt_sigpric_sel_bid_tot_req",
+    "ovt_sigpric_buy_bid_tot_req",
+    "sel_bid_tot_req_jub_pre",
+    "sel_bid_tot_req",
+    "buy_bid_tot_req",
+    "buy_bid_tot_req_jub_pre",
+    "ovt_sel_bid_tot_req_jub_pre",
+    "ovt_sel_bid_tot_req",
+    "ovt_buy_bid_tot_req",
+    "ovt_buy_bid_tot_req_jub_pre",
+    "ovt_sigpric_cur_prc",
+    "ovt_sigpric_pred_pre_sig",
+    "ovt_sigpric_pred_pre",
+    "ovt_sigpric_flu_rt",
+    "ovt_sigpric_acc_trde_qty"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka10094": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "required": [
+    "stk_cd",
+    "base_dt",
+    "upd_stkpc_tp"
+   ],
+   "response": [
+    "stk_cd"
+   ],
+   "lists": {
+    "stk_yr_pole_chart_qry": [
+     "cur_prc",
+     "trde_qty",
+     "trde_prica",
+     "dt",
+     "open_pric",
+     "high_pric",
+     "low_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10098": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "sort_base",
+    "stk_cnd",
+    "trde_qty_cnd",
+    "crd_cnd",
+    "trde_prica"
+   ],
+   "required": [
+    "mrkt_tp",
+    "sort_base",
+    "stk_cnd",
+    "trde_qty_cnd",
+    "crd_cnd",
+    "trde_prica"
+   ],
+   "response": [],
+   "lists": {
+    "ovt_sigpric_flu_rt_rank": [
+     "rank",
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "sel_tot_req",
+     "buy_tot_req",
+     "acc_trde_qty",
+     "acc_trde_prica",
+     "tdy_close_pric",
+     "tdy_close_pric_flu_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10099": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "mrkt_tp"
+   ],
+   "required": [
+    "mrkt_tp"
+   ],
+   "response": [],
+   "lists": {
+    "list": [
+     "code",
+     "name",
+     "listCount",
+     "auditInfo",
+     "regDay",
+     "lastPrice",
+     "state",
+     "marketCode",
+     "marketName",
+     "upName",
+     "upSizeName",
+     "orderWarning",
+     "companyClassName",
+     "nxtEnable"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10100": {
+   "path": "/api/dostk/stkinfo",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "code",
+    "name",
+    "listCount",
+    "auditInfo",
+    "regDay",
+    "lastPrice",
+    "state",
+    "marketCode",
+    "marketName",
+    "upName",
+    "upSizeName",
+    "companyClassName",
+    "orderWarning",
+    "nxtEnable"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka10131": {
+   "path": "/api/dostk/frgnistt",
+   "request": [
+    "dt",
+    "strt_dt",
+    "end_dt",
+    "mrkt_tp",
+    "netslmt_tp",
+    "stk_inds_tp",
+    "amt_qty_tp",
+    "stex_tp"
+   ],
+   "required": [
+    "dt",
+    "mrkt_tp",
+    "netslmt_tp",
+    "stk_inds_tp",
+    "amt_qty_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "orgn_frgnr_cont_trde_prst": [
+     "rank",
+     "stk_cd",
+     "stk_nm",
+     "prid_stkpc_flu_rt",
+     "orgn_nettrde_amt",
+     "orgn_nettrde_qty",
+     "orgn_cont_netprps_dys",
+     "orgn_cont_netprps_qty",
+     "orgn_cont_netprps_amt",
+     "frgnr_nettrde_qty",
+     "frgnr_nettrde_amt",
+     "frgnr_cont_netprps_dys",
+     "frgnr_cont_netprps_qty",
+     "frgnr_cont_netprps_amt",
+     "nettrde_qty",
+     "nettrde_amt",
+     "tot_cont_netprps_dys",
+     "tot_cont_nettrde_qty",
+     "tot_cont_netprps_amt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka10170": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "base_dt",
+    "ottks_tp",
+    "ch_crd_tp"
+   ],
+   "required": [
+    "ottks_tp",
+    "ch_crd_tp"
+   ],
+   "response": [
+    "tot_sell_amt",
+    "tot_buy_amt",
+    "tot_cmsn_tax",
+    "tot_exct_amt",
+    "tot_pl_amt",
+    "tot_prft_rt"
+   ],
+   "lists": {
+    "tdy_trde_diary": [
+     "stk_nm",
+     "buy_avg_pric",
+     "buy_qty",
+     "sel_avg_pric",
+     "sell_qty",
+     "cmsn_alm_tax",
+     "pl_amt",
+     "sell_amt",
+     "buy_amt",
+     "prft_rt",
+     "stk_cd"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka11310": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "qry_tp",
+    "updown_incls",
+    "stk_tp",
+    "trde_qty_tp",
+    "crd_tp",
+    "pric_tp",
+    "pric_cnd_usr",
+    "price_cnd_min",
+    "price_cnd_min_sign",
+    "price_cnd_max_sign",
+    "price_cnd_max",
+    "mac_tp",
+    "mac_cnd_usr",
+    "mac_cnd_min",
+    "mac_cnd_min_sign",
+    "mac_cnd_max_sign",
+    "mac_cnd_max",
+    "trde_prica_tp",
+    "trde_prica_cnd_usr",
+    "trde_prica_cnd_min",
+    "trde_prica_cnd_min_sgin",
+    "trde_prica_cnd_max_sign",
+    "trde_prica_cnd_max",
+    "stex_tp"
+   ],
+   "required": [],
+   "response": [],
+   "lists": {
+    "result_list": [
+     "rank",
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "sel_req",
+     "buy_req",
+     "trde_qty",
+     "cntr_str",
+     "pred_rt",
+     "trde_prica"
+    ]
+   },
+   "source": "portal"
+  },
+  "ka20001": {
+   "path": "/api/dostk/sect",
+   "request": [
+    "mrkt_tp",
+    "inds_cd"
+   ],
+   "required": [
+    "mrkt_tp",
+    "inds_cd"
+   ],
+   "response": [
+    "cur_prc",
+    "pred_pre_sig",
+    "pred_pre",
+    "flu_rt",
+    "trde_qty",
+    "trde_prica",
+    "trde_frmatn_stk_num",
+    "trde_frmatn_rt",
+    "open_pric",
+    "high_pric",
+    "low_pric",
+    "upl",
+    "rising",
+    "stdns",
+    "fall",
+    "lst",
+    "52wk_hgst_pric",
+    "52wk_hgst_pric_dt",
+    "52wk_hgst_pric_pre_rt",
+    "52wk_lwst_pric",
+    "52wk_lwst_pric_dt",
+    "52wk_lwst_pric_pre_rt"
+   ],
+   "lists": {
+    "inds_cur_prc_tm": [
+     "tm_n",
+     "cur_prc_n",
+     "pred_pre_sig_n",
+     "pred_pre_n",
+     "flu_rt_n",
+     "trde_qty_n",
+     "acc_trde_qty_n"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka20002": {
+   "path": "/api/dostk/sect",
+   "request": [
+    "mrkt_tp",
+    "inds_cd",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "inds_cd",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "inds_stkpc": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pred_pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "now_trde_qty",
+     "sel_bid",
+     "buy_bid",
+     "open_pric",
+     "high_pric",
+     "low_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka20003": {
+   "path": "/api/dostk/sect",
+   "request": [
+    "inds_cd"
+   ],
+   "required": [
+    "inds_cd"
+   ],
+   "response": [],
+   "lists": {
+    "all_inds_idex": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "trde_qty",
+     "wght",
+     "trde_prica",
+     "upl",
+     "rising",
+     "stdns",
+     "fall",
+     "lst",
+     "flo_stk_num"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka20005": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "inds_cd",
+    "tic_scope",
+    "base_dt"
+   ],
+   "required": [
+    "inds_cd",
+    "tic_scope"
+   ],
+   "response": [
+    "inds_cd"
+   ],
+   "lists": {
+    "inds_min_pole_qry": [
+     "cur_prc",
+     "trde_qty",
+     "cntr_tm",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "acc_trde_qty",
+     "pred_pre",
+     "pred_pre_sig"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka20006": {
+   "path": "/api/dostk/chart",
+   "request": [
+    "inds_cd",
+    "base_dt"
+   ],
+   "required": [
+    "inds_cd",
+    "base_dt"
+   ],
+   "response": [
+    "inds_cd"
+   ],
+   "lists": {
+    "inds_dt_pole_qry": [
+     "cur_prc",
+     "trde_qty",
+     "dt",
+     "open_pric",
+     "high_pric",
+     "low_pric",
+     "trde_prica"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40001": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd",
+    "etfobjt_idex_cd",
+    "dt"
+   ],
+   "required": [
+    "stk_cd",
+    "etfobjt_idex_cd",
+    "dt"
+   ],
+   "response": [],
+   "lists": {
+    "etfprft_rt_lst": [
+     "etfprft_rt",
+     "cntr_prft_rt",
+     "for_netprps_qty",
+     "orgn_netprps_qty"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40002": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "stk_nm",
+    "etfobjt_idex_nm",
+    "wonju_pric",
+    "etftxon_type",
+    "etntxon_type"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "ka40003": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [],
+   "lists": {
+    "etfdaly_trnsn": [
+     "cntr_dt",
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "pre_rt",
+     "trde_qty",
+     "nav",
+     "acc_trde_prica",
+     "navidex_dispty_rt",
+     "navetfdispty_rt",
+     "trace_eor_rt",
+     "trace_cur_prc",
+     "trace_pred_pre",
+     "trace_pre_sig"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40004": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "txon_type",
+    "navpre",
+    "mngmcomp",
+    "txon_yn",
+    "trace_idex",
+    "stex_tp"
+   ],
+   "required": [
+    "txon_type",
+    "navpre",
+    "mngmcomp",
+    "txon_yn",
+    "trace_idex",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "etfall_mrpr": [
+     "stk_cd",
+     "stk_cls",
+     "stk_nm",
+     "close_pric",
+     "pre_sig",
+     "pred_pre",
+     "pre_rt",
+     "trde_qty",
+     "nav",
+     "trace_eor_rt",
+     "txbs",
+     "dvid_bf_base",
+     "pred_dvida",
+     "trace_idex_nm",
+     "drng",
+     "trace_idex_cd",
+     "trace_idex",
+     "trace_flu_rt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40006": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "stk_nm",
+    "etfobjt_idex_nm",
+    "wonju_pric",
+    "etftxon_type",
+    "etntxon_type"
+   ],
+   "lists": {
+    "etftisl_trnsn": [
+     "tm",
+     "close_pric",
+     "pre_sig",
+     "pred_pre",
+     "flu_rt",
+     "trde_qty",
+     "nav",
+     "trde_prica",
+     "navidex",
+     "navetf",
+     "trace",
+     "trace_idex",
+     "trace_idex_pred_pre",
+     "trace_idex_pred_pre_sig"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40007": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "stk_cls",
+    "stk_nm",
+    "etfobjt_idex_nm",
+    "etfobjt_idex_cd",
+    "objt_idex_pre_rt",
+    "wonju_pric"
+   ],
+   "lists": {
+    "etftisl_cntr_array": [
+     "cntr_tm",
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "trde_qty",
+     "stex_tp"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40008": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [
+    "cntr_tm",
+    "cur_prc",
+    "pre_sig",
+    "pred_pre",
+    "trde_qty"
+   ],
+   "lists": {
+    "etfnetprps_qty_array": [
+     "dt",
+     "cur_prc_n",
+     "pre_sig_n",
+     "pred_pre_n",
+     "acc_trde_qty",
+     "for_netprps_qty",
+     "orgn_netprps_qty"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40009": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [],
+   "lists": {
+    "etfnavarray": [
+     "nav",
+     "navpred_pre",
+     "navflu_rt",
+     "trace_eor_rt",
+     "dispty_rt",
+     "stkcnt",
+     "base_pric",
+     "for_rmnd_qty",
+     "repl_pric",
+     "conv_pric",
+     "drstk",
+     "wonju_pric"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka40010": {
+   "path": "/api/dostk/etf",
+   "request": [
+    "stk_cd"
+   ],
+   "required": [
+    "stk_cd"
+   ],
+   "response": [],
+   "lists": {
+    "etftisl_trnsn": [
+     "cur_prc",
+     "pre_sig",
+     "pred_pre",
+     "trde_qty",
+     "for_netprps"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka90001": {
+   "path": "/api/dostk/thme",
+   "request": [
+    "qry_tp",
+    "stk_cd",
+    "date_tp",
+    "thema_nm",
+    "flu_pl_amt_tp",
+    "stex_tp"
+   ],
+   "required": [
+    "qry_tp",
+    "date_tp",
+    "flu_pl_amt_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "thema_grp": [
+     "thema_grp_cd",
+     "thema_nm",
+     "stk_num",
+     "flu_sig",
+     "flu_rt",
+     "rising_stk_num",
+     "fall_stk_num",
+     "dt_prft_rt",
+     "main_stk"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka90002": {
+   "path": "/api/dostk/thme",
+   "request": [
+    "date_tp",
+    "thema_grp_cd",
+    "stex_tp"
+   ],
+   "required": [
+    "thema_grp_cd",
+    "stex_tp"
+   ],
+   "response": [
+    "flu_rt",
+    "dt_prft_rt"
+   ],
+   "lists": {
+    "thema_comp_stk": [
+     "stk_cd",
+     "stk_nm",
+     "cur_prc",
+     "flu_sig",
+     "pred_pre",
+     "flu_rt",
+     "acc_trde_qty",
+     "sel_bid",
+     "sel_req",
+     "buy_bid",
+     "buy_req",
+     "dt_prft_rt_n"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "ka90009": {
+   "path": "/api/dostk/rkinfo",
+   "request": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "qry_dt_tp",
+    "date",
+    "stex_tp"
+   ],
+   "required": [
+    "mrkt_tp",
+    "amt_qty_tp",
+    "qry_dt_tp",
+    "stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "frgnr_orgn_trde_upper": [
+     "for_netslmt_stk_cd",
+     "for_netslmt_stk_nm",
+     "for_netslmt_amt",
+     "for_netslmt_qty",
+     "for_netprps_stk_cd",
+     "for_netprps_stk_nm",
+     "for_netprps_amt",
+     "for_netprps_qty",
+     "orgn_netslmt_stk_cd",
+     "orgn_netslmt_stk_nm",
+     "orgn_netslmt_amt",
+     "orgn_netslmt_qty",
+     "orgn_netprps_stk_cd",
+     "orgn_netprps_stk_nm",
+     "orgn_netprps_amt",
+     "orgn_netprps_qty"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "kt00001": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "qry_tp"
+   ],
+   "required": [
+    "qry_tp"
+   ],
+   "response": [
+    "entr",
+    "profa_ch",
+    "bncr_profa_ch",
+    "nxdy_bncr_sell_exct",
+    "fc_stk_krw_repl_set_amt",
+    "crd_grnta_ch",
+    "crd_grnt_ch",
+    "add_grnt_ch",
+    "etc_profa",
+    "uncl_stk_amt",
+    "shrts_prica",
+    "crd_set_grnta",
+    "chck_ina_amt",
+    "etc_chck_ina_amt",
+    "crd_grnt_ruse",
+    "knx_asset_evltv",
+    "elwdpst_evlta",
+    "crd_ls_rght_frcs_amt",
+    "lvlh_join_amt",
+    "lvlh_trns_alowa",
+    "repl_amt",
+    "remn_repl_evlta",
+    "trst_remn_repl_evlta",
+    "bncr_remn_repl_evlta",
+    "profa_repl",
+    "crd_grnta_repl",
+    "crd_grnt_repl",
+    "add_grnt_repl",
+    "rght_repl_amt",
+    "pymn_alow_amt",
+    "wrap_pymn_alow_amt",
+    "ord_alow_amt",
+    "bncr_buy_alowa",
+    "20stk_ord_alow_amt",
+    "30stk_ord_alow_amt",
+    "40stk_ord_alow_amt",
+    "100stk_ord_alow_amt",
+    "ch_uncla",
+    "ch_uncla_dlfe",
+    "ch_uncla_tot",
+    "crd_int_npay",
+    "int_npay_amt_dlfe",
+    "int_npay_amt_tot",
+    "etc_loana",
+    "etc_loana_dlfe",
+    "etc_loan_tot",
+    "nrpy_loan",
+    "loan_sum",
+    "ls_sum",
+    "crd_grnt_rt",
+    "mdstrm_usfe",
+    "min_ord_alow_yn",
+    "loan_remn_evlt_amt",
+    "dpst_grntl_remn",
+    "sell_grntl_remn",
+    "d1_entra",
+    "d1_slby_exct_amt",
+    "d1_buy_exct_amt",
+    "d1_out_rep_mor",
+    "d1_sel_exct_amt",
+    "d1_pymn_alow_amt",
+    "d2_entra",
+    "d2_slby_exct_amt",
+    "d2_buy_exct_amt",
+    "d2_out_rep_mor",
+    "d2_sel_exct_amt",
+    "d2_pymn_alow_amt",
+    "50stk_ord_alow_amt",
+    "60stk_ord_alow_amt"
+   ],
+   "lists": {
+    "stk_entr_prst": [
+     "crnc_cd",
+     "fx_entr",
+     "fc_krw_repl_evlta",
+     "fc_trst_profa",
+     "pymn_alow_amt",
+     "pymn_alow_amt_entr",
+     "ord_alow_amt_entr",
+     "fc_uncla",
+     "fc_ch_uncla",
+     "dly_amt",
+     "d1_fx_entr",
+     "d2_fx_entr",
+     "d3_fx_entr",
+     "d4_fx_entr"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "kt00009": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "ord_dt",
+    "stk_bond_tp",
+    "mrkt_tp",
+    "sell_tp",
+    "qry_tp",
+    "stk_cd",
+    "fr_ord_no",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "stk_bond_tp",
+    "mrkt_tp",
+    "sell_tp",
+    "qry_tp",
+    "dmst_stex_tp"
+   ],
+   "response": [
+    "sell_grntl_engg_amt",
+    "buy_engg_amt",
+    "engg_amt"
+   ],
+   "lists": {
+    "acnt_ord_cntr_prst_array": [
+     "stk_bond_tp",
+     "ord_no",
+     "stk_cd",
+     "trde_tp",
+     "io_tp_nm",
+     "ord_qty",
+     "ord_uv",
+     "cnfm_qty",
+     "rsrv_oppo",
+     "cntr_no",
+     "acpt_tp",
+     "orig_ord_no",
+     "stk_nm",
+     "setl_tp",
+     "crd_deal_tp",
+     "cntr_qty",
+     "cntr_uv",
+     "comm_ord_tp",
+     "mdfy_cncl_tp",
+     "cntr_tm",
+     "dmst_stex_tp",
+     "cond_uv"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "kt00010": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "io_amt",
+    "stk_cd",
+    "trde_tp",
+    "trde_qty",
+    "uv",
+    "exp_buy_unp"
+   ],
+   "required": [
+    "stk_cd",
+    "trde_tp",
+    "uv"
+   ],
+   "response": [
+    "profa_20ord_alow_amt",
+    "profa_20ord_alowq",
+    "profa_30ord_alow_amt",
+    "profa_30ord_alowq",
+    "profa_40ord_alow_amt",
+    "profa_40ord_alowq",
+    "profa_50ord_alow_amt",
+    "profa_50ord_alowq",
+    "profa_60ord_alow_amt",
+    "profa_60ord_alowq",
+    "profa_rdex_60ord_alow_amt",
+    "profa_rdex_60ord_alowq",
+    "profa_100ord_alow_amt",
+    "profa_100ord_alowq",
+    "pred_reu_alowa",
+    "tdy_reu_alowa",
+    "entr",
+    "repl_amt",
+    "uncla",
+    "ord_pos_repl",
+    "ord_alowa",
+    "wthd_alowa",
+    "nxdy_wthd_alowa",
+    "pur_amt",
+    "cmsn",
+    "pur_exct_amt",
+    "d2entra",
+    "profa_rdex_aplc_tp"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "kt00015": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "strt_dt",
+    "end_dt",
+    "tp",
+    "stk_cd",
+    "crnc_cd",
+    "gds_tp",
+    "frgn_stex_code",
+    "dmst_stex_tp",
+    "qry_sort_tp"
+   ],
+   "required": [
+    "strt_dt",
+    "end_dt",
+    "tp",
+    "gds_tp",
+    "dmst_stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "trst_ovrl_trde_prps_array": [
+     "trde_dt",
+     "trde_no",
+     "rmrk_nm",
+     "crd_deal_tp_nm",
+     "exct_amt",
+     "loan_amt_rpya",
+     "fc_trde_amt",
+     "fc_exct_amt",
+     "entra_remn",
+     "crnc_cd",
+     "trde_ocr_tp",
+     "trde_kind_nm",
+     "stk_nm",
+     "trde_amt",
+     "trde_agri_tax",
+     "rpy_diffa",
+     "fc_trde_tax",
+     "dly_sum",
+     "fc_entra",
+     "mdia_tp_nm",
+     "io_tp",
+     "io_tp_nm",
+     "orig_deal_no",
+     "stk_cd",
+     "trde_qty_jwa_cnt",
+     "cmsn",
+     "int_ls_usfe",
+     "fc_cmsn",
+     "fc_dly_sum",
+     "vlbl_nowrm",
+     "proc_tm",
+     "isin_cd",
+     "stex_cd",
+     "stex_nm",
+     "trde_unit",
+     "incm_resi_tax",
+     "loan_dt",
+     "uncl_ocr",
+     "rpym_sum",
+     "cntr_dt",
+     "rcpy_no",
+     "prcsr",
+     "proc_brch",
+     "trde_stle",
+     "txon_base_pric",
+     "tax_sum_cmsn",
+     "frgn_pay_txam",
+     "fc_uncl_ocr",
+     "rpym_sum_fr",
+     "rcpmnyer",
+     "trde_prtc_tp"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "kt00018": {
+   "path": "/api/dostk/acnt",
+   "request": [
+    "qry_tp",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "qry_tp",
+    "dmst_stex_tp"
+   ],
+   "response": [
+    "tot_pur_amt",
+    "tot_evlt_amt",
+    "tot_evlt_pl",
+    "tot_prft_rt",
+    "prsm_dpst_aset_amt",
+    "tot_loan_amt",
+    "tot_crd_loan_amt",
+    "tot_crd_ls_amt"
+   ],
+   "lists": {
+    "acnt_evlt_remn_indv_tot": [
+     "stk_cd",
+     "stk_nm",
+     "evltv_prft",
+     "prft_rt",
+     "pur_pric",
+     "pred_close_pric",
+     "rmnd_qty",
+     "trde_able_qty",
+     "cur_prc",
+     "pred_buyq",
+     "pred_sellq",
+     "tdy_buyq",
+     "tdy_sellq",
+     "pur_amt",
+     "pur_cmsn",
+     "evlt_amt",
+     "sell_cmsn",
+     "tax",
+     "sum_cmsn",
+     "poss_rt",
+     "crd_tp",
+     "crd_tp_nm",
+     "crd_loan_dt"
+    ]
+   },
+   "source": "github-spec"
+  },
+  "kt03311": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "rsrv_ord_tp",
+    "trde_tp",
+    "stk_cd",
+    "ord_qty",
+    "ord_uv",
+    "strt_dt",
+    "end_dt",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "rsrv_ord_tp",
+    "trde_tp",
+    "stk_cd",
+    "ord_qty",
+    "dmst_stex_tp"
+   ],
+   "response": [
+    "rgst_dt",
+    "rgst_seq"
+   ],
+   "lists": {},
+   "source": "portal"
+  },
+  "kt03312": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "rsrv_ord_tp",
+    "trde_tp",
+    "stk_cd",
+    "ord_qty",
+    "ord_uv",
+    "strt_dt",
+    "end_dt",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "rsrv_ord_tp",
+    "trde_tp",
+    "stk_cd",
+    "ord_qty",
+    "dmst_stex_tp"
+   ],
+   "response": [
+    "rgst_dt",
+    "rgst_seq"
+   ],
+   "lists": {},
+   "source": "portal"
+  },
+  "kt03313": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "ord_dt",
+    "rgst_dt",
+    "rgst_seq",
+    "rsrv_ord_tp"
+   ],
+   "required": [
+    "ord_dt",
+    "rgst_dt",
+    "rgst_seq",
+    "rsrv_ord_tp"
+   ],
+   "response": [],
+   "lists": {},
+   "source": "portal"
+  },
+  "kt03317": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "ord_dt",
+    "rsrv_ord_tp",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "ord_dt",
+    "rsrv_ord_tp",
+    "dmst_stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "result_list": [
+     "rsrv_rgst_dt",
+     "ord_dt",
+     "stk_cd",
+     "rgst_seq",
+     "rsrv_ord_tp",
+     "stk_nm",
+     "ord_no",
+     "slby_tp",
+     "trde_tp",
+     "orig_ord_qty",
+     "accm_cntr_qty",
+     "ord_qty",
+     "ord_uv",
+     "strt_dt",
+     "end_dt",
+     "auto_abnd_yn",
+     "auto_abnd_dt",
+     "proc_cntn",
+     "crd_deal_tp",
+     "crd_loan_dt",
+     "inpt_dt",
+     "inpt_time",
+     "trde_tp_nm",
+     "rsrv_ord_tp_nm",
+     "slby_tp_nm",
+     "crd_deal_tp_nm",
+     "dmst_stex_tp_nm"
+    ]
+   },
+   "source": "portal"
+  },
+  "kt03318": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "base_dt_tp",
+    "qry_tp",
+    "base_dt",
+    "rsrv_ord_tp",
+    "dmst_stex_tp"
+   ],
+   "required": [
+    "base_dt_tp",
+    "qry_tp",
+    "rsrv_ord_tp",
+    "dmst_stex_tp"
+   ],
+   "response": [],
+   "lists": {
+    "result_list": [
+     "rsrv_rgst_dt",
+     "rgst_seq",
+     "rsrv_ord_tp",
+     "slby_tp",
+     "trde_tp",
+     "crd_deal_tp",
+     "crd_loan_dt",
+     "stk_cd",
+     "stk_nm",
+     "orig_ord_qty",
+     "orig_ord_uv",
+     "strt_dt",
+     "end_dt",
+     "accm_cntr_qty",
+     "abnd_work_time",
+     "ord_qty",
+     "ord_uv",
+     "proc_cntn",
+     "ord_dt",
+     "rgst_dt",
+     "trde_tp_nm",
+     "rsrv_ord_tp_nm",
+     "slby_tp_nm",
+     "crd_deal_tp_nm",
+     "dmst_stex_tp"
+    ]
+   },
+   "source": "portal"
+  },
+  "kt10000": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "dmst_stex_tp",
+    "stk_cd",
+    "ord_qty",
+    "ord_uv",
+    "trde_tp",
+    "cond_uv"
+   ],
+   "required": [
+    "dmst_stex_tp",
+    "stk_cd",
+    "ord_qty",
+    "trde_tp"
+   ],
+   "response": [
+    "ord_no",
+    "dmst_stex_tp"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "kt10001": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "dmst_stex_tp",
+    "stk_cd",
+    "ord_qty",
+    "ord_uv",
+    "trde_tp",
+    "cond_uv"
+   ],
+   "required": [
+    "dmst_stex_tp",
+    "stk_cd",
+    "ord_qty",
+    "trde_tp"
+   ],
+   "response": [
+    "ord_no",
+    "dmst_stex_tp"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "kt10002": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "dmst_stex_tp",
+    "orig_ord_no",
+    "stk_cd",
+    "mdfy_qty",
+    "mdfy_uv",
+    "mdfy_cond_uv"
+   ],
+   "required": [
+    "dmst_stex_tp",
+    "orig_ord_no",
+    "stk_cd",
+    "mdfy_qty",
+    "mdfy_uv"
+   ],
+   "response": [
+    "ord_no",
+    "base_orig_ord_no",
+    "mdfy_qty",
+    "dmst_stex_tp"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  },
+  "kt10003": {
+   "path": "/api/dostk/ordr",
+   "request": [
+    "dmst_stex_tp",
+    "orig_ord_no",
+    "stk_cd",
+    "cncl_qty"
+   ],
+   "required": [
+    "dmst_stex_tp",
+    "orig_ord_no",
+    "stk_cd",
+    "cncl_qty"
+   ],
+   "response": [
+    "ord_no",
+    "base_orig_ord_no",
+    "cncl_qty"
+   ],
+   "lists": {},
+   "source": "github-spec"
+  }
+ }
+}

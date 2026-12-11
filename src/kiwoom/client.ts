@@ -41,6 +41,20 @@ interface CachedToken {
   owner: string;
   token: string;
   expiresAt: number;
+  /** 이 서버가 토큰을 받은 시각 */
+  issuedAt: number;
+  /** 키움이 준 만료 시각 문자열 그대로 (expires_dt) */
+  expiresDt: string;
+}
+
+/** 실시간 확인(probe)에 넘기는 것: 토큰과 그 시각, 같은 주소로 웹소켓을 더 여는 함수, 마감 시각 */
+export interface ProbeSession {
+  token: string;
+  issuedAt: number;
+  expiresAt: number;
+  expiresDt: string;
+  open: () => Promise<Socket>;
+  deadline: number;
 }
 
 function parseKstExpiry(dt: unknown): number {
@@ -88,6 +102,27 @@ export class KiwoomClient {
     }
   }
 
+  /**
+   * 실시간 확인(probe)용: 같은 토큰으로 웹소켓을 여러 개 열 수 있게 하고, 끝나면 연 소켓을 모두 닫는다.
+   * wsSession 과 달리 LOGIN 실패를 다시 하지 않는다 (확인 결과에 그대로 남김). 전체가 마감 시각 안에 끝난다
+   */
+  async probeSession<T>(owner: string, mode: Mode, creds: KiwoomCreds, fn: (p: ProbeSession) => Promise<T>): Promise<T> {
+    const deadline = Date.now() + this.wsBudgetMs;
+    const token = await this.token(owner, mode, creds);
+    const cached = this.tokens.get(this.cacheKey(owner, mode, creds));
+    const opened: Socket[] = [];
+    const open = async () => {
+      const s = await this.openSocket(`${this.endpoints[mode].ws}/api/dostk/websocket`, Math.max(1, deadline - Date.now()));
+      opened.push(s);
+      return s;
+    };
+    try {
+      return await fn({ token, issuedAt: cached?.issuedAt ?? Date.now(), expiresAt: cached?.expiresAt ?? 0, expiresDt: cached?.expiresDt ?? '', open, deadline });
+    } finally {
+      for (const s of opened) s.close();
+    }
+  }
+
   /** 키움이 이 키로 토큰을 내줘서 지금 들고 있는가 (= 키움이 키를 받아들였다) */
   hasToken(owner: string, mode: Mode, creds: KiwoomCreds): boolean {
     return this.tokens.has(this.cacheKey(owner, mode, creds));
@@ -115,7 +150,7 @@ export class KiwoomClient {
     if (!res.ok || code !== 0 || typeof data.token !== 'string') {
       throw new KiwoomError(`키움 토큰 발급 실패: ${String(data.return_msg ?? res.status)}`, code || null, res.status);
     }
-    this.tokens.set(key, { owner, token: data.token, expiresAt: parseKstExpiry(data.expires_dt) });
+    this.tokens.set(key, { owner, token: data.token, expiresAt: parseKstExpiry(data.expires_dt), issuedAt: Date.now(), expiresDt: String(data.expires_dt ?? '') });
     return data.token;
   }
 
