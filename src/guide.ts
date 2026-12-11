@@ -228,6 +228,8 @@ reserve-cancel 미리보기에는 취소할 예약(reservation: 종목, 수량, 
 ### 조건검색 (권한 condition)
 python3 kiwoom_gw.py conditions                  내 조건식 목록
 python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색 (search 는 종목 이름 검색입니다)
+결과의 changes 는 이 중계 서버가 마지막으로 같은 조건을 검색한 때와 비교한 것입니다 (since: 그때 시각, entered: 새로 들어온 종목, exited: 빠진 종목). 서버가 다시 시작되면 null 입니다. 실시간 알림이 아니라 물어볼 때 비교합니다.
+결과가 잘려(truncated) 있으면 비교하지 않고 changes 는 null, changesNote 에 이유가 옵니다.
 
 ### 종료 코드
 종료 코드: 0 성공, 1 서버가 거절(출력된 error 를 사용자에게 그대로 전함), 2 사용법·비밀 값 문제, 3 접속 실패 (--confirm 명령에서 3 이면 접수 여부를 모르는 것이니 다시 보내지 말고 orders, fills, balance 로 먼저 확인. 예약은 reserved 로 확인).
@@ -432,9 +434,10 @@ POST /api/reservations/cancel   본문: {"seq": "0000003", "registeredDate": "20
   (그 등록일 목록에서 찾은 취소할 예약, 못 찾으면 null)가 같이 옵니다.
 
 GET  /api/conditions                → {"conditions": [{"seq": "0", "name": "급등주"}, ...]}
-POST /api/conditions/{seq}/search   → {"seq", "items": [{code, name, price, change, changeRate(%), volume}], "truncated"}
+POST /api/conditions/{seq}/search   → {"seq", "items": [{code, name, price, change, changeRate(%), volume}], "truncated", "changes"}
 조건검색은 영웅문4 에 저장한 조건식으로 지금 시점을 한 번 검색합니다 (실시간 감시는 하지 않음).
 truncated: true 이면 결과가 많아 일부만 가져온 것입니다.
+changes: 첫 검색이거나 결과가 잘려 비교하지 않았으면 null (잘린 경우 changesNote 에 이유), 아니면 {"since": "2026-12-11 09:30:00 KST", "entered": [{code, name}], "exited": [{code, name}]} (마지막으로 같은 조건을 검색한 때와 비교).
 
 
 ## 최근 추가 (2026-12-11)
@@ -445,5 +448,6 @@ kiwoom_gw.py 를 다시 받으면 아래 명령이 있습니다. 사용법은 �
 - 뉴스: news, news-detail
 - 내 계좌·기록: history(위탁종합거래내역), pnl, pnl-today(실현손익), journal(매매일지), fills --date(지난 날짜 체결)
 - 예약주문: reserve-buy, reserve-sell, reserve-cancel, reserved
+- 조건검색: condition-search 결과에 changes(지난 검색 대비 편입·이탈)가 붙습니다.
 `;
 }

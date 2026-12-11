@@ -947,9 +947,50 @@ export async function conditionList(ctx: Ctx) {
   return { conditions };
 }
 
-export async function conditionSearch(ctx: Ctx, seq: string) {
+export interface Listed { code: string; name: string }
+
+/** 같은 사용자의 같은 조건식을 마지막으로 검색한 결과 (메모리에만 둔다. 서버를 다시 시작하면 사라짐) */
+export class ConditionMemory {
+  private last = new Map<string, { at: number; items: Listed[]; truncated: boolean }>();
+
+  private now: () => number;
+
+  constructor(now: () => number) {
+    this.now = now;
+  }
+
+  /**
+   * 지난 검색과 비교한다. 첫 검색이면 null. 이번이나 지난번 결과가 잘려 있으면(truncated) 비교하지 않고 'truncated'.
+   * 비교한 뒤 이번 결과(잘림 여부 포함)를 기억한다
+   */
+  diff(userId: string, seq: string, items: Listed[], truncated = false): { since: string; entered: Listed[]; exited: Listed[] } | null | 'truncated' {
+    const key = `${userId}|${seq}`;
+    const prev = this.last.get(key);
+    const current = items.map(({ code, name }) => ({ code, name }));
+    this.last.set(key, { at: this.now(), items: current, truncated });
+    if (!prev) return null;
+    if (truncated || prev.truncated) return 'truncated';
+    const before = new Set(prev.items.map((x) => x.code));
+    const after = new Set(current.map((x) => x.code));
+    return {
+      since: kstText(prev.at),
+      entered: current.filter((x) => !before.has(x.code)),
+      exited: prev.items.filter((x) => !after.has(x.code)),
+    };
+  }
+}
+
+const CHANGES_TRUNCATED_NOTE = '검색 결과가 잘려 있어 지난번과 비교하지 않았습니다.';
+
+export async function conditionSearch(ctx: Ctx, seq: string, memory: ConditionMemory) {
   const result = await ctx.client.wsSession(ctx.user.id, ctx.user.mode, ctx.creds, (s, deadline) => searchCondition(s, seq, deadline));
-  return { seq, ...result };
+  const diff = memory.diff(ctx.user.id, seq, result.items, result.truncated);
+  // changesNote 가 undefined 이면 JSON 에서 빠진다
+  return {
+    seq, ...result,
+    changes: diff === 'truncated' ? null : diff,
+    changesNote: diff === 'truncated' ? CHANGES_TRUNCATED_NOTE : undefined,
+  };
 }
 
 /** "2026-12-11 09:30:00 KST" */

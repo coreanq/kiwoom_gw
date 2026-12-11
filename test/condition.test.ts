@@ -219,3 +219,13 @@ test('a complete search is not marked truncated', async () => {
   const body = (await (await post('/api/conditions/0/search')).json()) as { truncated: boolean };
   assert.equal(body.truncated, false);
 });
+
+test('the API reports changes: null on the first search, entered/exited lists afterwards', async () => {
+  const { post } = await setup();
+  const first = (await (await post('/api/conditions/0/search')).json()) as { changes: unknown };
+  assert.equal(first.changes, null);
+  const second = (await (await post('/api/conditions/0/search')).json()) as { changes: { since: string; entered: unknown[]; exited: unknown[] } };
+  assert.match(second.changes.since, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d KST$/);
+  assert.deepEqual(second.changes.entered, []);
+  assert.deepEqual(second.changes.exited, []);
+});

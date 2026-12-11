@@ -421,7 +421,7 @@ def conditions():
 
 
 def condition_search(seq):
-    """조건식 seq 로 지금 시점 종목을 한 번 검색 (실시간 감시 아님)"""
+    """조건식 seq 로 지금 시점 종목을 한 번 검색 (실시간 감시 아님). changes 는 지난 검색 대비 편입·이탈 (첫 검색이면 null)"""
     return _call("POST", "/conditions/" + urllib.parse.quote(str(seq), safe="") + "/search")
 
 

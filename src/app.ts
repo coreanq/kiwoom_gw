@@ -15,7 +15,7 @@ import { clientScript } from './client-script.ts';
 import { guideText } from './guide.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import {
-  accountNumbers, amendOrder, available, balance, cash, conditionList, conditionSearch, dateParam, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
+  accountNumbers, amendOrder, available, balance, cash, ConditionMemory, conditionList, conditionSearch, dateParam, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
   InputError, kstDate, openOrders, orderbook, orderStatus, parseAmend, parseAvailable, parseChartQuery, parseCode, parseIndexCode, parseOrder, parseOrderNo,
   parseSearchQuery, parseSeq, placeOrder, searchStocks, STOCK_CHART_PERIODS, stockChart, stockInfo, StockList, stockProfile, type Ctx,
   type OrderTools, cancelReservation, parseReservation, parseReserveCancel, placeReservation, realtimeProbe, reservations,
@@ -117,6 +117,7 @@ export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
   const stockList = new StockList(now);
   const orderTools: OrderTools = { log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS, recentOrders: new Map() };
+  const conditionMemory = new ConditionMemory(now);
   const slowTrs = new TrGate(deps.slowTrGapMs ?? SLOW_TR_GAP_MS);
   const app = new Hono<Env>();
 
@@ -489,7 +490,7 @@ export function createApp(deps: Deps) {
 
   api.post('/conditions/:seq/search', async (c) => {
     requirePermission(c.get('user'), 'condition');
-    return c.json(await conditionSearch(ctx(c), parseSeq(c.req.param('seq'))));
+    return c.json(await conditionSearch(ctx(c), parseSeq(c.req.param('seq')), conditionMemory));
   });
 
   api.get('/probe/realtime', async (c) => {

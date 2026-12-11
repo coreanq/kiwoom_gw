@@ -117,3 +117,18 @@ test('the guide says how to cancel a reservation registered on an earlier day: r
   assert.match(reference, /GET \/api\/reservations\?registered=YYYYMMDD/);
   assert.match(reservations, /lookupError[^\n]*(직접 확인|사용자)/, 'a failed preview lookup means the user must confirm number and date');
 });
+
+test('the guide explains the condition-search changes field in the 조건검색 group, the result reference and the recent additions', () => {
+  const group = usage.split('\n### 조건검색')[1].split('\n### ')[0];
+  assert.match(group, /changes[^\n]*마지막으로 같은 조건을 검색한 때와 비교/);
+  assert.match(group, /서버가 다시 시작되면 null/);
+  assert.match(group, /실시간 알림이 아니라 물어볼 때 비교/);
+  assert.match(reference, /POST \/api\/conditions\/\{seq\}\/search[^\n]*"changes"/);
+  assert.match(section('최근 추가 (2026-12-11)'), /changes/);
+});
+
+test('the guide says truncated results are not compared and where the reason is', () => {
+  const group = usage.split('\n### 조건검색')[1].split('\n### ')[0];
+  assert.match(group, /truncated[^\n]*비교하지 않[^\n]*changesNote/);
+  assert.match(reference, /changes:[^\n]*changesNote/);
+});
