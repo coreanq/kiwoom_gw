@@ -161,8 +161,8 @@ test('Muse asks "메일로 받은 링크가 있나요?" before it opens the secu
   assert.ok(rules.includes(question), 'the rules carry the question');
   const first = rules.split('\n- ')[1];
   assert.ok(first.indexOf(question) >= 0 && first.indexOf(question) < first.indexOf('보안 저장소 입력 화면을 띄워'), 'asked before opening the input (first rule)');
-  const step4 = text.split('### 4단계')[1].split('\n### ')[0];
-  assert.ok(step4.indexOf(question) >= 0 && step4.indexOf(question) < step4.indexOf('보안 저장소 입력 화면'), 'asked before opening the input (step 4)');
+  const step5 = text.split('### 5단계')[1].split('\n### ')[0];
+  assert.ok(step5.indexOf(question) >= 0 && step5.indexOf(question) < step5.indexOf('보안 저장소 입력 화면'), 'asked before opening the input (step 5)');
   assert.match(first, /없으면[^\n]*\/apply/, 'no link: point the user to /apply');
   assert.match(first, /\/recover/, 'lost key or link: /recover');
 });
@@ -305,9 +305,26 @@ test('the docs carry placeholders only: no real address, domain or IP', () => {
   assert.match(repoFile('docs/deploy.md'), /support@<도메인>/);
 });
 
-test('step 5 warns that swapping the app key and secret fields makes Kiwoom refuse, and the link stays usable', () => {
-  const step5 = text.split('### 5단계.')[1].split('\n### ')[0];
-  assert.ok(step5.includes('앱 키와 시크릿 키 칸을 서로 바꿔 넣으면'), 'names the swap');
-  assert.ok(step5.includes('키움에서 이 키를 확인하지 못했습니다'), 'quotes what the page shows');
-  assert.ok(step5.includes('링크는 그대로 남아'), 'the link can be used again');
+test('step 6 warns that swapping the app key and secret fields makes Kiwoom refuse, and the link stays usable', () => {
+  const step6 = text.split('### 6단계.')[1].split('\n### ')[0];
+  assert.ok(step6.includes('앱 키와 시크릿 키 칸을 서로 바꿔 넣으면'), 'names the swap');
+  assert.ok(step6.includes('키움에서 이 키를 확인하지 못했습니다'), 'quotes what the page shows');
+  assert.ok(step6.includes('링크는 그대로 남아'), 'the link can be used again');
+});
+
+test('step 1 is the application: the user applies at /apply, confirms the mail, waits for approval and prepares the Kiwoom key meanwhile', () => {
+  const setup = text.split('## 1. 처음 준비')[1].split('\n## ')[0];
+  const first = setup.indexOf('### 1단계.');
+  assert.ok(first >= 0 && first < setup.indexOf('### 2단계.'), 'step 1 comes first');
+  const step1 = setup.split('### 1단계.')[1].split('\n### ')[0];
+  assert.ok(step1.startsWith(' 사용 신청'), 'step 1 is the application');
+  assert.ok(step1.includes('https://gw.test/apply'), 'names /apply');
+  assert.match(step1, /채우거나 제출하지/, 'the AI does not fill the form');
+  assert.match(step1, /확인 메일/, 'the confirmation mail');
+  assert.match(step1, /승인/, 'the operator approves');
+  assert.match(step1, /기다리는 동안[^\n]*2~4단계/, 'prepare the Kiwoom key while waiting');
+  assert.ok(step1.includes('지금은 신청을 받지 않습니다'), 'what a closed /apply looks like');
+  assert.ok(setup.includes('### 2단계. 키움증권 계좌와 키움 ID'), 'the Kiwoom account is step 2');
+  assert.ok(setup.includes('신청서에서 고른 모드'), 'the key matches the mode chosen on the form');
+  assert.ok(!/5단계의 초대 화면|2단계의 키|3단계의 IP|5단계를 다시|5단계부터/.test(setup), 'no stale step references');
 });

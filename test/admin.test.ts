@@ -285,7 +285,8 @@ test('the guide walks the user step by step from the Kiwoom REST API application
   assert.ok(text.includes('https://openapi.kiwoom.com/simpleAuthLoginView'), 'names the Kiwoom application page');
   assert.match(text, /영웅문S#.*메뉴.*인증\/보안.*간편인증/, 'explains the mobile 간편인증 path');
   assert.match(text, /QR/);
-  assert.match(text, /1단계[\s\S]*2단계[\s\S]*3단계[\s\S]*4단계[\s\S]*5단계[\s\S]*6단계/, 'numbered steps in order');
+  assert.match(text, /1단계[\s\S]*2단계[\s\S]*3단계[\s\S]*4단계[\s\S]*5단계[\s\S]*6단계[\s\S]*7단계/, 'numbered steps in order');
+  assert.match(text, /### 1단계\. 사용 신청[^\n]*\n[\s\S]*\/apply[\s\S]*### 2단계/, 'step 1 is the application at /apply');
   assert.ok(text.includes(`${ORIGIN}/kiwoom_gw.py`), 'points the agent at the ready-made client');
   assert.match(text, /직접 짜지/, 'tells the agent not to write its own API code');
   assert.ok(text.includes('KIWOOM_GW_CREDENTIAL'));
@@ -295,9 +296,9 @@ test('the guide follows the invite flow: the invite page makes the combined key,
   const { app } = setup();
   const text = await (await app.request('/')).text();
   assert.ok(!text.includes('접속 토큰 보기'), 'old button name gone');
-  assert.match(text, /4단계[^\n]*\n[\s\S]*보안 저장소 입력 화면[\s\S]*5단계/, 'step 4: Muse opens the secure input first and waits');
-  assert.match(text, /5단계[^\n]*\n[\s\S]*통합 키 만들기[\s\S]*그대로[\s\S]*열려 있는 입력 화면[\s\S]*6단계/,
-    'step 5: the user makes the key on the invite page and pastes it as is into the waiting input');
+  assert.match(text, /5단계[^\n]*\n[\s\S]*보안 저장소 입력 화면[\s\S]*6단계/, 'step 5: Muse opens the secure input first and waits');
+  assert.match(text, /6단계[^\n]*\n[\s\S]*통합 키 만들기[\s\S]*그대로[\s\S]*열려 있는 입력 화면[\s\S]*7단계/,
+    'step 6: the user makes the key on the invite page and pastes it as is into the waiting input');
   assert.match(text, /직접 이어 붙이게 하지/, 'the AI must not ask the user to join the values');
 });
 
