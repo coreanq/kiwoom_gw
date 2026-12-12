@@ -6,7 +6,7 @@
 
 import type { DeliverOutcome } from './link-mail.ts';
 import type { MailKind, MailStats } from './mailer.ts';
-import { esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
+import { consentLabel, esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
 import type { Application, Permission, User } from './store.ts';
 
 /** 운영자 메일 결과. nomailer: 메일 발송 설정이 없어 보내지 않음 */
@@ -82,7 +82,7 @@ ${blocked}</div>`;
 
 function applicationInfo(a: Application, state: string): string {
   return `  <div class="row"><b>${esc(a.name)}</b> ${esc(a.email)} <span class="muted">${state}</span></div>
-  <div class="row muted">희망 ${MODE_LABELS[a.mode]} · ${permissionList(a.permissions)} · 동의 ${esc(a.consent.version)} (${esc(kst(a.consent.at))}) · 신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? ` · 메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</div>
+  <div class="row muted">희망 ${MODE_LABELS[a.mode]} · ${permissionList(a.permissions)} · ${consentLabel(a.consent)} · 신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? ` · 메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</div>
   <div class="row">사유: ${esc(a.reason)}</div>`;
 }
 

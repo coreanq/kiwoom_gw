@@ -35,7 +35,7 @@ import type { Mailer } from './mailer.ts';
 import { linkRoutes } from './links.ts';
 import { linkCreatedPage } from './admin-pages.ts';
 import { adminRoutes, adminTop, type AdminDeps } from './admin-routes.ts';
-import { adminPage, messagePage } from './pages.ts';
+import { adminPage, COPY_SCRIPT_SRC, messagePage } from './pages.ts';
 import { hasMailDomain, type HasMailDomain, type VerifyTurnstile } from './public-guard.ts';
 import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
 import { TrGate } from './tr-gate.ts';
@@ -101,8 +101,14 @@ const TURNSTILE_PAGE_HEADERS: Record<string, string> = {
   'content-security-policy': `${PAGE_HEADERS['content-security-policy']}; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`,
 };
 
-function page(c: Context, html: string, status: ContentfulStatusCode = 200, opts: { turnstile?: boolean } = {}) {
-  return c.html(html, status, opts.turnstile ? TURNSTILE_PAGE_HEADERS : PAGE_HEADERS);
+/** 통합 키 화면에만: 복사 스크립트 하나를 해시로 허용 */
+const COPY_PAGE_HEADERS: Record<string, string> = {
+  ...PAGE_HEADERS,
+  'content-security-policy': `${PAGE_HEADERS['content-security-policy']}; script-src ${COPY_SCRIPT_SRC}`,
+};
+
+function page(c: Context, html: string, status: ContentfulStatusCode = 200, opts: { turnstile?: boolean; copyScript?: boolean } = {}) {
+  return c.html(html, status, opts.turnstile ? TURNSTILE_PAGE_HEADERS : opts.copyScript ? COPY_PAGE_HEADERS : PAGE_HEADERS);
 }
 
 function formValues(v: unknown): string[] {

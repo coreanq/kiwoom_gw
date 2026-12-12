@@ -31,7 +31,7 @@ export interface PublicDeps {
 }
 
 /** app.ts 의 page(): 공통 보안 헤더. turnstile 이면 Turnstile 스크립트·iframe 을 CSP 에 더한다 */
-export type PageFn = (c: Context, html: string, status?: ContentfulStatusCode, opts?: { turnstile?: boolean }) => Response | Promise<Response>;
+export type PageFn = (c: Context, html: string, status?: ContentfulStatusCode, opts?: { turnstile?: boolean; copyScript?: boolean }) => Response | Promise<Response>;
 
 const APPLY_PER_IP = 3;
 const RECOVER_PER_IP = 5;

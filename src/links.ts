@@ -15,7 +15,7 @@ import { pendingFull, postGuards, type PageFn } from './apply.ts';
 import { KEY_TAKEN_MESSAGE, keyFingerprint, type KiwoomCreds } from './auth.ts';
 import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import { contactLine } from './link-mail.ts';
-import { NOTICE_ITEMS, NOTICE_VERSION } from './notice.ts';
+import { consentIsCurrent, NOTICE_ITEMS, NOTICE_VERSION } from './notice.ts';
 import { inviteRevealPage } from './pages.ts';
 import {
   confirmedPage, consentPage, keyEntryPage, linkActionPage, publicMessagePage, type ConsentValues, type KeyLinkKind,
@@ -152,8 +152,10 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     if (!isKeyKind(kind)) return gone(c, 410);
 
     // 키 입력: 동의 → 키 형식 → 묶인 키와 다른 키 → 키움 토큰 발급으로 증명 → 다른 사용자에게 묶인 키
+    // 동의는 지금 판의 동의가 없을 때만 받는다 (신청 때 동의했으면 승인 때 옮겨져 있다)
+    const askConsent = !consentIsCurrent(now.user.consent);
     const reshow = (u: User, error: string, status: 400 | 503 = 400) => page(c, keyEntryPage(kind, u, d.serverIp, consent, error), status);
-    const missing = consentError(consent);
+    const missing = askConsent ? consentError(consent) : null;
     if (missing) return reshow(now.user, missing);
     const keys = parseKiwoomKeys(form);
     if ('error' in keys) return reshow(now.user, keys.error);
@@ -176,15 +178,17 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     // 마지막 await 뒤: 그 사이 링크가 쓰였거나 사용자가 정지됐거나 키 묶음이 바뀌었으면 쓰인 링크처럼 답하고 아무것도 하지 않는다
     now = d.store.peekLink(raw);
     if (!now?.user || blocked(now, d.operatorContact) || now.user.keyPin !== pinned) return gone(c, 410);
+    // 동의를 묻지 않았는데 그 사이 지금 판의 동의가 없어졌어도 같다 (체크 박스 없이 동의를 기록하지 않는다)
+    if (!askConsent && !consentIsCurrent(now.user.consent)) return gone(c, 410);
     // 증명한 뒤에야 다른 사용자를 본다. 누구인지는 말하지 않는다
     if (d.store.keyHeldByOther(fingerprint, now.user.id)) return reshow(now.user, KEY_TAKEN_MESSAGE);
 
     // 여기부터 await 없이 쓴다: 링크 사용·새 토큰·동의를 저장 한 번에 (실패하면 아무것도 바뀌지 않는다)
     const u = now.user;
-    const token = d.store.redeemLink(raw, kind, consentNow());
+    const token = d.store.redeemLink(raw, kind, askConsent ? consentNow() : (u.consent as Consent));
     if (token === null) return gone(c, 410);
     d.client.dropUser(u.id);
-    return page(c, inviteRevealPage(u, `${token}.${keys.appKey}.${keys.secretKey}`, d.publicOrigin, d.serverIp));
+    return page(c, inviteRevealPage(u, `${token}.${keys.appKey}.${keys.secretKey}`, d.publicOrigin, d.serverIp), 200, { copyScript: true });
   };
 
   for (const path of ['/l/:token', '/invite/:token']) {

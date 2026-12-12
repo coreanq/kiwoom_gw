@@ -10,7 +10,7 @@ import { createApp, type Deps } from '../src/app.ts';
 import { Mailer, type MailMessage, type SendFn } from '../src/mailer.ts';
 import { MAIL_OUTCOME_LABELS, type AdminMailOutcome } from '../src/admin-pages.ts';
 import { purgeAndNotify } from '../src/link-mail.ts';
-import { NOTICE_VERSION } from '../src/notice.ts';
+import { NOTICE_ITEMS, NOTICE_VERSION } from '../src/notice.ts';
 import { esc } from '../src/pages.ts';
 import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
 
@@ -565,10 +565,12 @@ test('the user card shows one label per status and the consent', async () => {
 
   const old = cardOf(html, 'old');
   assert.match(old, /메일 없음/);
-  assert.match(old, /동의 없음/);
+  assert.ok(old.includes('고지 동의 없음 (초대 링크나 동의 메일의 체크 박스에서 받습니다)'), 'no consent: says where it is taken');
   assert.match(old, /name="email"/, 'a user without an address gets the email form');
   assert.match(old, /<input type="email" name="email" placeholder="메일 주소" required/, 'an empty field, no value to fill in');
-  assert.match(cardOf(html, active.id), new RegExp(`동의 ${NOTICE_VERSION} \\(2026-12-11 12:00\\)`));
+  const label = `고지 동의(체크 박스: 책임 고지 ${NOTICE_ITEMS.length}개 항목, 개인정보 수집·이용과 국외 이전, 만 19세 이상) ${NOTICE_VERSION} 판, 2026-12-11 12:00`;
+  assert.ok(cardOf(html, active.id).includes(label), 'the consent label names the checkboxes');
+  assert.ok(!cardOf(html, active.id).includes('다시 동의가 필요합니다'), 'current version: nothing to redo');
   assert.match(cardOf(html, active.id), /a@example\.com/);
   assert.doesNotMatch(cardOf(html, active.id), /name="email"/, 'a user with an address keeps it');
 
@@ -709,4 +711,21 @@ test('GET on the new admin routes changes nothing', async () => {
   for (const { path } of routes) assert.equal((await s.get(path)).status, 404, path);
   assert.equal(readFileSync(s.file, 'utf8'), before);
   assert.equal(s.sent.length, 0);
+});
+
+test('a user card marks a consent for an older notice version as needing a new consent', async () => {
+  const s = setup();
+  const u = userWith(s.store, 'o@example.com', 'active');
+  s.store.updateUser(u.id, { consent: { version: '2000-01-01', at: '2026-12-11T03:00:00.000Z' } });
+  const card = cardOf(await s.adminHtml(), u.id);
+  assert.ok(card.includes('2000-01-01 판'), 'the old version is shown');
+  assert.ok(card.includes('옛 판이라 다시 동의가 필요합니다'), 'and marked');
+});
+
+test('an application card names what was consented to, like the user card', async () => {
+  const s = setup();
+  s.store.confirmApplication(s.store.upsertApplication(input('c@example.com')).id);
+  const html = await s.adminHtml();
+  const card = applicationCardOf(html, 'c@example.com');
+  assert.ok(card.includes(`고지 동의(체크 박스: 책임 고지 ${NOTICE_ITEMS.length}개 항목, 개인정보 수집·이용과 국외 이전, 만 19세 이상) ${NOTICE_VERSION} 판`), card);
 });

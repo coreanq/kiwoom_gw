@@ -1,11 +1,11 @@
 /**
  * 공개 화면 HTML: 사용 신청(/apply), 메일 보냄(/apply/sent), 링크 다시 받기(/recover), 개인정보 안내(/privacy),
  * 메일 링크 화면(/l/:token: 신청 확인·취소, 키 입력, 동의, 사용 중단).
- * 스크립트는 /apply·/recover 신청서의 Turnstile 위젯 하나뿐이다. 사용자가 넣은 값은 모두 esc() 를 거친다.
+ * 이 파일의 화면 중 스크립트는 /apply·/recover 신청서의 Turnstile 위젯 하나뿐이다 (통합 키 화면의 복사 스크립트는 pages.ts). 사용자가 넣은 값은 모두 esc() 를 거친다.
  * 링크 화면의 폼에는 action 이 없다 (같은 주소로 POST — 토큰을 화면에 다시 쓰지 않는다). 키는 다시 채워 보여 주지 않는다.
  */
 
-import { AGE_TEXT, NOTICE_ITEMS, PRIVACY_CONSENT_TEXT, PRIVACY_ITEMS } from './notice.ts';
+import { AGE_TEXT, consentIsCurrent, NOTICE_ITEMS, PRIVACY_CONSENT_TEXT, PRIVACY_ITEMS } from './notice.ts';
 import { esc, INVITE_CSS, kiwoomSteps, layout, MODE_LABELS, PERMISSION_LABELS } from './pages.ts';
 import { PERMISSIONS, type Mode, type Permission, type User } from './store.ts';
 
@@ -166,8 +166,11 @@ const KEY_CAUTIONS: Record<KeyLinkKind, string> = {
   reissue: '새 통합 키를 만들면 지금 쓰는 통합 키는 더 쓸 수 없습니다.',
 };
 
-/** 초대·재발급 링크: 키움 키 두 개와 고지·개인정보·나이 동의를 받는다 */
-export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode'>, serverIp: string, values: ConsentValues = NO_CONSENT, error?: string): string {
+/** 신청 때 받은 동의가 그대로 적용된다는 안내 (체크 박스 대신) */
+const CONSENT_ON_FILE = '<p class="note">신청할 때 동의한 책임 고지와 개인정보 안내가 그대로 적용됩니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 안내 보기</a></p>';
+
+/** 초대·재발급 링크: 키움 키 두 개를 받는다. 지금 판의 동의가 없는 사용자에게만 고지·개인정보·나이 동의도 받는다 */
+export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode' | 'consent'>, serverIp: string, values: ConsentValues = NO_CONSENT, error?: string): string {
   const caution = KEY_CAUTIONS[kind];
   return layout(
     '키움 중계 서버 통합 키 만들기',
@@ -182,7 +185,7 @@ ${errorBlock(error)}
 <label for="secretKey">키움 시크릿 키 (Secret Key)</label>
 <input type="text" name="secretKey" id="secretKey" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
 <p class="note">키움 포털의 App Key 는 위 칸, Secret Key 는 아래 칸에 넣습니다. 두 칸이 바뀌면 키움이 거절합니다.</p>
-${consentFields(values)}
+${consentIsCurrent(user.consent) ? CONSENT_ON_FILE : consentFields(values)}
 <button>통합 키 만들기</button>
 <p class="note">키는 키움에서 확인하고 통합 키를 만드는 데만 쓰며, 서버에 저장하지 않습니다.</p>
 </form>

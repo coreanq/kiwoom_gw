@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,7 @@ const KIWOOM_DOWN = '키움이 지금 답하지 않습니다. 잠시 뒤 다시 
 const KEY_REFUSED = '키움에서 이 키를 확인하지 못했습니다. 앱 키와 시크릿 키 칸을 서로 바꿔 넣지 않았는지, 두 값을 빠짐없이 그대로 넣었는지, 키움 앱의 허용 IP 에 이 서버 IP 를 넣었는지 확인하세요.';
 const SWAP_HINT = '키움 포털의 App Key 는 위 칸, Secret Key 는 아래 칸에 넣습니다. 두 칸이 바뀌면 키움이 거절합니다.';
 const PINNED_SWAP = '앱 키와 시크릿 키 칸을 서로 바꿔 넣지 않았는지 확인하세요.';
+const CONSENT_ON_FILE = '신청할 때 동의한 책임 고지와 개인정보 안내가 그대로 적용됩니다.';
 const GONE = '만료됐거나 이미 사용된 링크입니다';
 /** 접속 토큰.앱 키.시크릿 키 (테스트 키에는 영문·숫자·- 만 쓴다) */
 const COMBINED = /kgw_[A-Za-z0-9_-]{40,}\.[A-Za-z0-9-]+\.[A-Za-z0-9-]+/;
@@ -141,6 +143,7 @@ test('GET never changes state', async () => {
       assert.equal(r.status, 200, `${kind} ${path}`);
       const csp = r.headers.get('content-security-policy') ?? '';
       assert.ok(csp.includes("default-src 'none'") && !csp.includes('challenges.cloudflare.com'), `${kind}: strict CSP, no Turnstile`);
+      assert.ok(!csp.includes('script-src'), `${kind}: no script allowed on a link page`);
       assert.equal(r.headers.get('cache-control'), 'no-store, no-transform', kind);
       const html = await r.text();
       assert.ok(html.includes('<form method="post">'), `${kind}: a button that POSTs`);
@@ -157,10 +160,11 @@ test('GET never changes state', async () => {
   assert.equal(s.fake.calls.length, 0, 'GET never asks Kiwoom');
 });
 
-test('key-entry pages show every notice item, privacy and age', async () => {
+test('key-entry pages for a user with no consent on record show every notice item, privacy and age', async () => {
   const s = setup();
   const approved = userWith(s.store, 'a@example.com', 'approved').user;
   const active = userWith(s.store, 'u@example.com', 'active').user;
+  for (const u of [approved, active]) s.store.updateUser(u.id, { consent: null });
   for (const [kind, user] of [['invite', approved], ['reissue', active]] as const) {
     const html = await (await s.get(`/l/${userLink(s.store, kind, user)}`)).text();
     for (const n of NOTICE_ITEMS) {
@@ -265,9 +269,10 @@ test('cancel deletes the application', async () => {
 
 // ── 초대·재발급 ───────────────────────────────────────
 
-test('invite needs every consent item and clean keys; a refused form leaves the link unused', async () => {
+test('invite for a user with no consent on record needs every consent item and clean keys; a refused form leaves the link unused', async () => {
   const s = setup();
   const { user } = userWith(s.store, 'a@example.com', 'approved');
+  s.store.updateUser(user.id, { consent: null });
   const raw = userLink(s.store, 'invite', user);
   const bad: Form[] = [];
   for (const field of [...NOTICE_ITEMS.map((n) => `notice_${n.id}`), 'privacy', 'age']) {
@@ -516,7 +521,7 @@ test('a redeem saves once: the link, the new token, the status and the consent g
   const saved = reloaded.findUserByToken(combined.split('.')[0]);
   assert.equal(saved?.id, user.id, 'the shown combined key is the saved one');
   assert.equal(saved?.status, 'active');
-  assert.deepEqual(saved?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+  assert.deepEqual(saved?.consent, { version: NOTICE_VERSION, at: new Date(T0).toISOString() }, 'the consent from the application is kept');
   assert.equal(reloaded.findUserByToken(token!), undefined, 'the old token is gone on disk too');
   assert.equal(reloaded.peekLink(raw), null, 'the link is used');
 });
@@ -696,6 +701,7 @@ test('a link POST without cf-connecting-ip is refused and acts on nothing', asyn
 test('the old /invite/ path is the same link page', async () => {
   const s = setup();
   const { user } = userWith(s.store, 'a@example.com', 'approved');
+  s.store.updateUser(user.id, { consent: null });
   const code = s.store.createInvite(user.id);
   const html = await (await s.get(`/invite/${code}`)).text();
   for (const n of NOTICE_ITEMS) assert.ok(html.includes(`name="notice_${n.id}"`), n.id);
@@ -733,4 +739,62 @@ test('link token never reaches the store file or the error log', async () => {
   }
   const onDisk = readFileSync(s.file, 'utf8');
   assert.ok(!onDisk.includes(viaL) && !onDisk.includes(viaInvite), 'no token in the store file');
+});
+
+// ── 동의는 한 번 · 통합 키 복사 ───────────────────────
+
+test('a user whose consent is on record for this notice version is not asked again: no checkboxes, and keys alone make the combined key', async () => {
+  const s = setup();
+  const { user: invitee } = userWith(s.store, 'a@example.com', 'approved');
+  const { user: active } = userWith(s.store, 'u@example.com', 'active', { keyPin: 'KEY-B' });
+  for (const [kind, user, appKey] of [['invite', invitee, 'KEY-A'], ['reissue', active, 'KEY-B']] as const) {
+    const raw = userLink(s.store, kind, user);
+    const shown = await (await s.get(`/l/${raw}`)).text();
+    assert.ok(!shown.includes('name="privacy"') && !shown.includes('name="notice_') && !shown.includes('name="age"'), `${kind}: no consent checkboxes`);
+    assert.ok(shown.includes(CONSENT_ON_FILE) && shown.includes('href="/privacy"'), `${kind}: says the earlier consent applies`);
+    s.clock.t += MIN;
+    const r = await s.post(`/l/${raw}`, { appKey, secretKey: `SECRET-${appKey}` });
+    assert.equal(r.status, 200, kind);
+    assert.ok(COMBINED.exec(await r.text())?.[0]?.endsWith(`.${appKey}.SECRET-${appKey}`), kind);
+    assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0).toISOString() }, `${kind}: the consent record is the application's`);
+  }
+});
+
+test('a consent for an older notice version is asked again on the key page', async () => {
+  const s = setup();
+  const { user } = userWith(s.store, 'a@example.com', 'approved');
+  s.store.updateUser(user.id, { consent: { version: '2000-01-01', at: new Date(T0).toISOString() } });
+  const raw = userLink(s.store, 'invite', user);
+  const shown = await (await s.get(`/l/${raw}`)).text();
+  assert.ok(shown.includes('name="privacy"') && !shown.includes(CONSENT_ON_FILE), 'checkboxes again');
+  const refused = await s.post(`/l/${raw}`, { appKey: 'KEY-A', secretKey: 'SECRET-KEY-A' });
+  assert.equal(refused.status, 400);
+  assert.ok((await refused.text()).includes('책임 고지의 모든 항목을 확인해야 합니다.'));
+  assert.equal(s.store.peekLink(raw)?.kind, 'invite', 'the link was not used');
+  s.clock.t += MIN;
+  const r = await s.post(`/l/${raw}`, keysForm('KEY-A'));
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+});
+
+test('the combined key page copies the key on a click and says so: one inline script, allowed by its sha256 hash only', async () => {
+  const s = setup();
+  const { user } = userWith(s.store, 'a@example.com', 'approved');
+  const raw = userLink(s.store, 'invite', user);
+  const r = await s.post(`/l/${raw}`, keysForm('KEY-A'));
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1, 'one inline script');
+  assert.ok(!/<script[^>]*\ssrc=/.test(html), 'no external script');
+  const hash = createHash('sha256').update(scripts[0][1]).digest('base64');
+  const csp = r.headers.get('content-security-policy') ?? '';
+  assert.ok(csp.includes(`script-src 'sha256-${hash}'`), 'the CSP allows exactly that script');
+  assert.ok(csp.includes("default-src 'none'") && !csp.includes("'unsafe-inline' 'self'") && !/script-src[^;]*unsafe/.test(csp), 'nothing else opens');
+  assert.match(scripts[0][1], /navigator\.clipboard\.writeText/, 'copies to the clipboard');
+  assert.ok(scripts[0][1].includes('복사되었습니다'), 'the copied message');
+  assert.ok(!scripts[0][1].includes('kgw_') && !scripts[0][1].includes('KEY-A'), 'the key is not inside the script');
+  assert.match(html, /<p[^>]*id="copy-status"[^>]*role="status"/, 'the message is announced');
+  assert.ok(html.includes('누르면 복사됩니다'), 'the lead says a click copies');
+  assert.match(html, /<div class="key"[^>]*id="combined-key"[^>]*role="button"[^>]*tabindex="0"/, 'the key works as a button, also from the keyboard');
 });

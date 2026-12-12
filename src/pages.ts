@@ -1,9 +1,11 @@
 /**
- * 관리·초대 HTML (스크립트 없음, 서버에서 그린다)
+ * 관리·초대 HTML (서버에서 그린다). 스크립트는 통합 키 화면의 복사 스크립트 하나뿐이고, CSP 는 그 해시만 허용한다
  */
 
+import { createHash } from 'node:crypto';
 import type { OrderEntry } from './audit.ts';
 import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
+import { consentIsCurrent, NOTICE_ITEMS } from './notice.ts';
 import { ORDER_TYPES } from './operations.ts';
 import { PERMISSIONS, type Consent, type Permission, type User, type UserStatus } from './store.ts';
 
@@ -71,7 +73,8 @@ input{display:block;width:100%;font:15px/1.4 var(--mono);color:var(--ink);paddin
 button{display:block;width:100%;font:700 16px/1 var(--sans);color:#fff;background:var(--act);border:0;border-radius:8px;padding:15px 20px;cursor:pointer;margin:4px 0 12px}
 button:hover{background:#174aab}
 .error{border-left:3px solid var(--secret);background:#fdf1f2;color:#8e1520;padding:10px 14px;border-radius:0 8px 8px 0;margin:0 0 16px}
-.key{font:500 17px/1.65 var(--mono);background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--secret);border-radius:12px;padding:18px 20px;margin:0 0 10px;word-break:break-all;-webkit-user-select:all;user-select:all;cursor:text}
+.key{font:500 17px/1.65 var(--mono);background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--secret);border-radius:12px;padding:18px 20px;margin:0 0 10px;word-break:break-all;-webkit-user-select:all;user-select:all;cursor:pointer}
+.copied{min-height:1.6em;margin:0 0 10px;font-weight:700;color:var(--act)}
 .anatomy{font-size:13px;color:var(--muted);margin:0 0 24px}
 .anatomy span{display:inline-block;padding:1px 8px;border-radius:999px;font-weight:700}
 .anatomy .t{background:#e6e9ee;color:var(--ink)}
@@ -133,8 +136,13 @@ const STATUS_LABELS: Record<UserStatus, string> = {
   suspended: '<b class="warn">정지</b>',
 };
 
-function consentLabel(consent: Consent | null): string {
-  return consent ? `동의 ${esc(consent.version)} (${esc(kst(consent.at))})` : '동의 없음';
+/** 관리 화면의 동의 표시: 무엇에 동의했는지(체크 박스 항목), 어느 판, 언제 */
+const CONSENT_ITEMS_LABEL = `체크 박스: 책임 고지 ${NOTICE_ITEMS.length}개 항목, 개인정보 수집·이용과 국외 이전, 만 19세 이상`;
+
+export function consentLabel(consent: Consent | null): string {
+  if (!consent) return '고지 동의 없음 (초대 링크나 동의 메일의 체크 박스에서 받습니다)';
+  const stale = consentIsCurrent(consent) ? '' : ' · 옛 판이라 다시 동의가 필요합니다';
+  return `고지 동의(${CONSENT_ITEMS_LABEL}) ${esc(consent.version)} 판, ${esc(kst(consent.at))}${stale}`;
 }
 
 /**
@@ -234,13 +242,26 @@ export function kiwoomSteps(userMode: User['mode'], serverIp: string, last: stri
 </ol>`;
 }
 
+/**
+ * 통합 키 화면: 키를 누르거나(Enter·Space) 하면 클립보드에 복사하고 "복사되었습니다" 를 알린다.
+ * 키 값은 스크립트에 넣지 않고 화면의 글자를 읽는다. CSP 는 이 스크립트의 sha256 만 허용한다 (COPY_SCRIPT_SRC)
+ */
+const COPY_SCRIPT = "(function(){var k=document.getElementById('combined-key'),s=document.getElementById('copy-status');"
+  + "function fail(){s.textContent='자동 복사가 되지 않았습니다. 값을 선택해 직접 복사하세요.'}"
+  + "function copy(){if(!navigator.clipboard){fail();return}navigator.clipboard.writeText(k.textContent).then(function(){s.textContent='복사되었습니다. Muse 입력 화면에 붙여 넣으세요.'},fail)}"
+  + "k.addEventListener('click',copy);k.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();copy()}})})();";
+
+/** CSP script-src 에 넣을 값: 위 스크립트의 해시 */
+export const COPY_SCRIPT_SRC = `'sha256-${createHash('sha256').update(COPY_SCRIPT).digest('base64')}'`;
+
 export function inviteRevealPage(user: User, combinedKey: string, origin: string, serverIp: string): string {
   return layout(
     '키움 중계 서버 통합 키',
     `<main>
 <h1>${esc(user.name)}님의 통합 키</h1>
-<p class="lead">Muse 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 전체가 선택됩니다.</p>
-<div class="key" tabindex="0">${esc(combinedKey)}</div>
+<p class="lead">Muse 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 복사됩니다. "복사되었습니다" 가 보이지 않으면 값을 선택해 직접 복사하세요.</p>
+<div class="key" id="combined-key" role="button" tabindex="0" aria-describedby="copy-status">${esc(combinedKey)}</div>
+<p class="copied" id="copy-status" role="status"></p>
 <p class="anatomy"><span class="t">접속 토큰</span>.<span class="a">키움 앱 키</span>.<span class="s">키움 시크릿 키</span></p>
 <p class="caution">이 화면을 닫으면 다시 볼 수 없습니다. Muse 에 넣을 때까지 이 탭을 열어 두세요.</p>
 <p class="caution">키움 키가 들어 있는 값입니다. 채팅이나 메모에 붙여 넣지 마세요.</p>
@@ -267,7 +288,8 @@ export function inviteRevealPage(user: User, combinedKey: string, origin: string
 <li>주문은 Muse 가 매번 확인을 받게 두세요. "항상 허용"으로 바꾸지 마세요.</li>
 <li>키움에서 처음 성공한 앱 키가 이 통합 키에 묶입니다. 키를 바꾸려면 운영자에게 "키 묶음 해제"와 새 초대 링크를 요청하세요.</li>
 </ul>
-</main>`,
+</main>
+<script>${COPY_SCRIPT}</script>`,
     INVITE_CSS,
   );
 }

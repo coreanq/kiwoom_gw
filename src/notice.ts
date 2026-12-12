@@ -47,3 +47,8 @@ export const PRIVACY_ITEMS: { title: string; text: string }[] = [
     text: '신청 취소: /recover 에 신청한 메일 주소를 넣으면 취소 링크를 보냅니다. 사용 중단·삭제 요청: 사용 중인 사용자는 /recover 에서 "사용 중단·삭제 요청"을 고르면 메일로 링크를 받고, 그 링크에서 확인하면 바로 사용이 멈춥니다. 삭제는 운영자가 처리합니다. 승인됐지만 아직 키를 넣지 않은 경우와 그 밖의 요청은 아래 문의처로 보내 주세요.',
   },
 ];
+
+/** 지금 고지 판(NOTICE_VERSION)에 받은 동의인가. 초대·재발급 화면은 이런 사용자에게 동의를 다시 받지 않는다 */
+export function consentIsCurrent(consent: { version: string } | null): boolean {
+  return consent !== null && consent.version === NOTICE_VERSION;
+}
