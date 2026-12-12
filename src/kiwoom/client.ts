@@ -141,11 +141,6 @@ export class KiwoomClient {
     }
   }
 
-  /** 키움이 이 키로 토큰을 내줘서 지금 들고 있는가 (= 키움이 키를 받아들였다) */
-  hasToken(owner: string, mode: Mode, creds: KiwoomCreds): boolean {
-    return this.tokens.has(this.cacheKey(owner, mode, creds));
-  }
-
   /** 정지·재발급·삭제 때 그 사용자의 토큰을 메모리에서 지운다 */
 
   dropUser(owner: string): void {

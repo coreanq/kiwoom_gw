@@ -9,7 +9,8 @@ import { Store, type Permission } from '../src/store.ts';
 import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { keyFingerprint } from '../src/auth.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 /** 2026-12-10 16:00 UTC = 2026-12-11 01:00 KST */
 const NOW = Date.UTC(2026, 11, 10, 16, 0);
@@ -26,6 +27,8 @@ function setup(permissions: Permission[] = ['balance']) {
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') }); // 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
   const get = (path: string) => app.request(path, { headers: { authorization: `Bearer ${token}.APPKEY-1.SECRET-1` } });
   return { fake, get };
 }

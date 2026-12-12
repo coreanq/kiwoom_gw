@@ -24,6 +24,37 @@ test('missing public origin or server IP refuses to start', () => {
   assert.throws(() => loadConfig({ PUBLIC_ORIGIN: 'https://x' }), /SERVER_IP/);
 });
 
+test('mail: not configured unless all three EMAIL_* are set; budget defaults', () => {
+  const c = loadConfig(REQUIRED);
+  assert.equal(c.email, null);
+  assert.equal(c.operatorContact, null);
+  assert.deepEqual(c.mailBudget, { confirm: 50, recover: 20, admin: 30, monthly: 2700 });
+  const part = { EMAIL_ACCOUNT_ID: 'acc', EMAIL_API_TOKEN: 'tok', EMAIL_FROM: 'no-reply@example.com' };
+  for (const missing of Object.keys(part)) {
+    const env: Record<string, string> = { ...part };
+    delete env[missing];
+    assert.equal(loadConfig({ ...REQUIRED, ...env }).email, null, missing);
+  }
+  assert.equal(loadConfig({ ...REQUIRED, ...part, EMAIL_FROM: '  ' }).email, null);
+  assert.deepEqual(loadConfig({ ...REQUIRED, ...part }).email, { accountId: 'acc', apiToken: 'tok', from: 'no-reply@example.com' });
+});
+
+test('mail budget and operator contact come from the environment', () => {
+  const c = loadConfig({ ...REQUIRED, MAIL_DAILY_CONFIRM: '5', MAIL_DAILY_RECOVER: ' 6 ', MAIL_DAILY_ADMIN: '7', MAIL_MONTHLY: '100', OPERATOR_CONTACT: ' op@example.com ' });
+  assert.deepEqual(c.mailBudget, { confirm: 5, recover: 6, admin: 7, monthly: 100 });
+  assert.equal(c.operatorContact, 'op@example.com');
+  assert.throws(() => loadConfig({ ...REQUIRED, MAIL_MONTHLY: 'many' }), /MAIL_MONTHLY/);
+  assert.throws(() => loadConfig({ ...REQUIRED, MAIL_DAILY_ADMIN: '-1' }), /MAIL_DAILY_ADMIN/);
+});
+
+test('turnstile is null unless both keys are set', () => {
+  assert.equal(loadConfig(REQUIRED).turnstile, null);
+  assert.equal(loadConfig({ ...REQUIRED, TURNSTILE_SITE_KEY: 's' }).turnstile, null);
+  assert.equal(loadConfig({ ...REQUIRED, TURNSTILE_SECRET_KEY: 'k' }).turnstile, null);
+  assert.equal(loadConfig({ ...REQUIRED, TURNSTILE_SITE_KEY: ' ', TURNSTILE_SECRET_KEY: 'k' }).turnstile, null);
+  assert.deepEqual(loadConfig({ ...REQUIRED, TURNSTILE_SITE_KEY: ' site ', TURNSTILE_SECRET_KEY: 'k' }).turnstile, { siteKey: 'site', secretKey: 'k' });
+});
+
 test('there is no setting for a server-held Kiwoom key', () => {
   const c = loadConfig({ ...REQUIRED, KIWOOM_APP_KEY: 'x', KIWOOM_SECRET_KEY: 'y' });
   assert.ok(!JSON.stringify(c).includes('"x"'));

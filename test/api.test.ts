@@ -8,12 +8,13 @@ import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
 import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 const APP_KEY = 'APPKEY-SECRET-LOOKING-123';
 const SECRET = 'SECRETKEY-VERY-PRIVATE-456';
 
-function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'condition']) {
+/** pinned: 키가 이미 묶인 사용자 (기본). 처음 쓰는 키를 보는 테스트만 false */
+function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'condition'], pinned = true) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-api-'));
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
@@ -24,6 +25,8 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'c
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  if (pinned) store.updateUser(user.id, { keyPin: keyFingerprint(APP_KEY) });
   const headers = { authorization: `Bearer ${token}.${APP_KEY}.${SECRET}` };
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
@@ -44,7 +47,7 @@ test('GET /api/me returns the caller\'s name, mode, permissions and account numb
 });
 
 test('GET /api/me still answers when Kiwoom refuses the keys: accounts is null with the reason', async () => {
-  const { get, fake, store, user } = setup([]);
+  const { get, fake, store, user } = setup([], false);
   fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
   const r = await get('/api/me');
   assert.equal(r.status, 200);
@@ -88,7 +91,7 @@ test('stock info calls ka10001 and returns readable numbers', async () => {
 });
 
 test('the app key is pinned only after Kiwoom accepts it, so a typo on first use is not locked in', async () => {
-  const { app, store, user, token, fake } = setup(['info']);
+  const { app, store, user, token, fake } = setup(['info'], false);
   const withKey = (appKey: string) =>
     app.request('/api/stocks/005930', { headers: { authorization: `Bearer ${token}.${appKey}.${SECRET}` } });
 

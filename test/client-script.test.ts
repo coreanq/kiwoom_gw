@@ -10,7 +10,9 @@ import { Store } from '../src/store.ts';
 import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { NOTICE_TEXT } from '../src/consent.ts';
+import { NOTICE_CHANGED_AT } from '../src/notice.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 
@@ -24,6 +26,7 @@ function setup() {
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['info', 'balance', 'buy', 'sell', 'condition'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
   return { dir, app, fake, token };
 }
 
@@ -309,6 +312,7 @@ test('buy and sell --confirm wait for the fill by default; --wait 0 keeps the qu
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['buy', 'sell'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
   const { run, close } = await startClient(app, dir);
   try {
     const cred = `${token}.APPKEY-1.SECRET-1`;
@@ -349,4 +353,64 @@ test('the client documents --wait and the fill source', async () => {
   assert.match(py, /def buy\([\s\S]*?rejected/, 'buy() docstring names rejected');
   assert.match(py, /def buy\([\s\S]*?source/, 'buy() docstring names the fill source');
   assert.ok(!py.includes('`'), 'no backticks in the Python source');
+});
+
+// ── 403 의 error 문장과 notice 필드 ───────────────────────
+
+/** 고지 동의 상태가 다른 사용자 하나와 그 사용자의 통합 키 */
+function appWith(o: { consent: { version: string; at: string } | null }) {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-client-'));
+  const store = new Store(join(dir, 'users.json'));
+  const fake = new FakeKiwoom();
+  const app = createApp({
+    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
+    now: () => NOTICE_CHANGED_AT + 86_400_000,
+  });
+  const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['info', 'buy', 'sell'] });
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: o.consent });
+  return { dir, app, cred: `${token}.APPKEY-1.SECRET-1` };
+}
+
+test('the client prints the server\'s 403 message as it is, on stderr', { skip: python ? false : 'python not installed' }, async () => {
+  const needed = appWith({ consent: null });
+  const a = await startClient(needed.app, needed.dir);
+  try {
+    const r = await a.run(['me'], needed.cred);
+    assert.equal(r.code, 1);
+    assert.equal(JSON.parse(r.out).error, '책임 고지 동의가 필요합니다. 메일로 받은 링크에서 동의하세요.');
+    assert.equal(r.err.trim(), '책임 고지 동의가 필요합니다. 메일로 받은 링크에서 동의하세요.');
+  } finally {
+    a.close();
+  }
+});
+
+test('the client prints the notice field to stderr once per run, and not when there is none', { skip: python ? false : 'python not installed' }, async () => {
+  const old = appWith({ consent: { version: '2026-01-01', at: '2026-01-02T00:00:00.000Z' } });
+  const a = await startClient(old.app, old.dir);
+  try {
+    const r = await a.run(['me'], old.cred);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(JSON.parse(r.out).notice, NOTICE_TEXT, 'the JSON on stdout is untouched');
+    assert.equal(r.err.trim(), NOTICE_TEXT);
+    // 한 번 실행 안에서 여러 번 불러도 한 번만
+    const twice = await new Promise<{ err: string }>((resolve) => {
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', KIWOOM_GW_CREDENTIAL: old.cred };
+      execFile(python!, ['-c', 'import kiwoom_gw; kiwoom_gw.me(); kiwoom_gw.me(); kiwoom_gw.stock("005930")'], { env, cwd: old.dir }, (_e, _out, err) => resolve({ err: String(err) }));
+    });
+    assert.equal(twice.err.split(NOTICE_TEXT).length - 1, 1, 'printed once for three calls');
+  } finally {
+    a.close();
+  }
+
+  const current = appWith({ consent: currentConsent() });
+  const b = await startClient(current.app, current.dir);
+  try {
+    const r = await b.run(['me'], current.cred);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.err, '');
+  } finally {
+    b.close();
+  }
 });

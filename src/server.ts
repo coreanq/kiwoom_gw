@@ -9,6 +9,9 @@ import { createApp } from './app.ts';
 import { OrderLog } from './audit.ts';
 import { loadConfig } from './config.ts';
 import { KiwoomClient } from './kiwoom/client.ts';
+import { purgeAndNotify } from './link-mail.ts';
+import { cloudflareSender, Mailer } from './mailer.ts';
+import { hasMailDomain, turnstileVerifier } from './public-guard.ts';
 import { Store } from './store.ts';
 
 const config = loadConfig();
@@ -18,13 +21,52 @@ if (!adminReady) {
   console.warn('[kiwoom-gw] ACCESS_TEAM_DOMAIN / ACCESS_AUD / ADMIN_EMAILS 가 비어 있어 관리 페이지는 닫혀 있습니다.');
 }
 
+const store = new Store(join(config.dataDir, 'users.json'));
+
+// 메일 발송: EMAIL_* 가 모두 있어야 켜진다. 답장은 운영자 문의처로
+const mailer = config.email
+  ? new Mailer({
+    file: join(config.dataDir, 'mail.json'),
+    send: cloudflareSender({ ...config.email, replyTo: config.operatorContact }),
+    now: Date.now,
+    budget: config.mailBudget,
+  })
+  : undefined;
+
+const orderLog = new OrderLog(join(config.dataDir, 'orders.jsonl'));
+
 const app = createApp({
-  store: new Store(join(config.dataDir, 'users.json')),
+  store,
   client: new KiwoomClient(config.endpoints),
-  orderLog: new OrderLog(join(config.dataDir, 'orders.jsonl')),
+  orderLog,
   admin: { verify: makeAccessVerifier(config.access) },
   site: { publicOrigin: config.publicOrigin, serverIp: config.serverIp },
+  mailer,
+  verifyTurnstile: config.turnstile ? turnstileVerifier(config.turnstile.secretKey) : undefined,
+  turnstileSiteKey: config.turnstile?.siteKey,
+  hasMailDomain,
+  operatorContact: config.operatorContact,
 });
+
+// 오래된 신청 정리: 시작할 때와 매시간. 30일 넘게 대기한 신청은 자동 거절 메일 (운영자 발송 예산)
+const purge = () => {
+  purgeAndNotify({ store, mailer, publicOrigin: config.publicOrigin, operatorContact: config.operatorContact })
+    .catch((err: unknown) => console.error(`[kiwoom-gw] 신청 정리 실패: ${err instanceof Error ? err.name : typeof err}`));
+};
+purge();
+setInterval(purge, 3600_000).unref();
+
+// 주문 기록은 1년 보관 (/privacy): 시작할 때와 하루마다 지난 것을 지운다. 오류는 이름만 남긴다
+const ORDER_LOG_KEEP_MS = 365 * 86_400_000;
+const pruneOrderLog = () => {
+  try {
+    orderLog.pruneOlderThan(ORDER_LOG_KEEP_MS);
+  } catch (err) {
+    console.error(`[kiwoom-gw] 주문 기록 정리 실패: ${err instanceof Error ? err.name : typeof err}`);
+  }
+};
+pruneOrderLog();
+setInterval(pruneOrderLog, 86_400_000).unref();
 
 serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(`[kiwoom-gw] listening on http://${info.address}:${info.port} (public ${config.publicOrigin})`);

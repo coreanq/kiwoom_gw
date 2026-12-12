@@ -7,7 +7,8 @@ import { Store } from '../src/store.ts';
 import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { NOTICE_ITEMS } from '../src/notice.ts';
+import { currentConsent, ENDPOINTS, FakeKiwoom } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 
@@ -33,14 +34,26 @@ function setup() {
   };
   const apiGet = (path: string, token: string) =>
     app.request(path, { headers: { authorization: `Bearer ${token}.K.S` } });
-  // 초대 링크 소비: 키움 앱 키와 시크릿 키를 함께 넣어야 통합 키가 나온다
+  // 초대 링크 소비: 키움 앱 키와 시크릿 키를 함께 넣어야 통합 키가 나온다.
+  // 링크 POST 는 같은 출처에서, cf-connecting-ip 와 함께, 고지·개인정보·나이 동의와 함께
   const redeem = (code: string, keys: Record<string, string> = { appKey: 'APPKEY-1', secretKey: 'SECRET-1' }) =>
-    app.request(`/invite/${code}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(keys) });
+    app.request(`/invite/${code}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, 'cf-connecting-ip': '198.51.100.7' },
+      body: new URLSearchParams({ ...consentForm(), ...keys }),
+    });
   return { store, fake, app, adminGet, adminPost, apiGet, redeem, orderLog };
 }
 
+/** 고지 항목 전부, 개인정보, 나이 체크 */
+function consentForm(): Record<string, string> {
+  const form: Record<string, string> = { privacy: 'on', age: 'on' };
+  for (const n of NOTICE_ITEMS) form[`notice_${n.id}`] = 'on';
+  return form;
+}
+
 function inviteCodeFrom(html: string): string {
-  const m = /\/invite\/([A-Za-z0-9_-]+)/.exec(html);
+  const m = /\/l\/([A-Za-z0-9_-]+)/.exec(html);
   assert.ok(m, 'invite link not found in page');
   return m[1];
 }
@@ -106,6 +119,7 @@ test('suspend blocks the API and drops cached Kiwoom tokens; resume restores', a
   const { store, fake, adminPost, apiGet } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: ['info'] });
   const { token } = store.redeemInvite(store.createInvite(u.id))!;
+  store.updateUser(u.id, { consent: currentConsent() });
   fake.reply('/api/dostk/stkinfo', { body: { return_code: 0, stk_nm: 'x' } }, { body: { return_code: 0, stk_nm: 'x' } });
 
   assert.equal((await apiGet('/api/stocks/005930', token)).status, 200);
@@ -133,18 +147,19 @@ test('delete removes the user and their token stops working', async () => {
   assert.equal((await apiGet('/api/me', token)).status, 401);
 });
 
-test('making an invite shows a one-time link', async () => {
+test('making an invite shows a one-time /l/ link valid for 7 days', async () => {
   const { store, adminPost } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const html = await (await adminPost(`/admin/users/${u.id}/invite`)).text();
-  assert.ok(html.includes(`${ORIGIN}/invite/`));
+  assert.ok(html.includes(`${ORIGIN}/l/`));
+  assert.ok(html.includes('7일'));
   assert.equal(store.peekInvite(inviteCodeFrom(html))?.user.id, u.id);
 });
 
 test('recent orders appear on the admin page', async () => {
   const { adminGet, orderLog } = setup();
   orderLog.append({
-    at: '2026-12-09T01:31:00.000Z', userId: 'u', userName: '홍길동', mode: 'mock', side: 'buy',
+    at: '2026-12-09T01:31:00.000Z', userId: 'u', userName: '홍길동', email: null, mode: 'mock', side: 'buy',
     code: '123456', qty: 7, type: 'market', price: null, outcome: 'accepted', orderNo: '0000999', message: '',
   });
   const html = await (await adminGet('/admin')).text();
@@ -210,7 +225,7 @@ test('the invite form needs both Kiwoom keys without dots or spaces; a refused f
 test('unknown invite code is 404', async () => {
   const { app } = setup();
   assert.equal((await app.request('/invite/nope')).status, 404);
-  assert.equal((await app.request('/invite/nope', { method: 'POST' })).status, 410);
+  assert.equal((await app.request('/invite/nope', { method: 'POST', headers: { origin: ORIGIN, 'cf-connecting-ip': '198.51.100.7' } })).status, 404);
 });
 
 test('redeeming a new invite drops the user\'s cached Kiwoom token', async () => {
@@ -220,7 +235,8 @@ test('redeeming a new invite drops the user\'s cached Kiwoom token', async () =>
   fake.reply('/api/dostk/stkinfo', { body: { return_code: 0 } }, { body: { return_code: 0 } });
   await apiGet('/api/stocks/005930', first.token);
 
-  const html = await (await redeem(store.createInvite(u.id))).text();
+  // 첫 사용에서 K 가 묶였으니 새 초대에도 같은 키 (다른 키는 운영자의 키 묶음 해제가 먼저)
+  const html = await (await redeem(store.createInvite(u.id), { appKey: 'K', secretKey: 'S' })).text();
   const second = /kgw_[A-Za-z0-9_-]{40,}/.exec(html)![0];
   assert.equal((await apiGet('/api/stocks/005930', first.token)).status, 401);
   assert.equal((await apiGet('/api/stocks/005930', second)).status, 200);

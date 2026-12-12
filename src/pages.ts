@@ -5,7 +5,7 @@
 import type { OrderEntry } from './audit.ts';
 import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
 import { ORDER_TYPES } from './operations.ts';
-import { PERMISSIONS, type Permission, type User } from './store.ts';
+import { PERMISSIONS, type Consent, type Permission, type User, type UserStatus } from './store.ts';
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   info: '종목정보',
@@ -15,7 +15,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   condition: '조건검색',
 };
 
-const MODE_LABELS = { mock: '모의투자', real: '실전투자' } as const;
+export const MODE_LABELS = { mock: '모의투자', real: '실전투자' } as const;
 
 export function esc(v: unknown): string {
   return String(v ?? '')
@@ -26,7 +26,7 @@ export function esc(v: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function kst(iso: string | null): string {
+export function kst(iso: string | null): string {
   if (!iso) return '-';
   const d = new Date(Date.parse(iso) + 9 * 3600_000);
   return d.toISOString().slice(0, 16).replace('T', ' ');
@@ -38,7 +38,7 @@ h1{font-size:22px}h2{font-size:18px;margin-top:32px}
 .muted{color:#777;font-size:13px}.warn{color:#b00020}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
 form.inline{display:inline}
-input[type=text]{padding:4px 6px}
+input[type=text],input[type=email]{padding:4px 6px}
 button{padding:4px 10px;cursor:pointer}
 table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left}
@@ -50,7 +50,7 @@ code,.token{font-family:ui-monospace,monospace;background:#f4f4f4;padding:2px 4p
  * 초대 화면 (사람이 보는 곳). 호가창 관례를 따라 파랑은 할 일(버튼·링크), 빨강은 비밀·주의.
  * 통합 키는 끊기지 않은 텍스트 하나로 두어, 복사할 때 공백이 끼지 않게 한다.
  */
-const INVITE_CSS = `
+export const INVITE_CSS = `
 :root{--ink:#23262d;--muted:#5e6673;--rule:#e1e5eb;--surface:#f3f5f8;--act:#1c58c9;--secret:#d0242f;
 --sans:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
 --mono:"D2Coding","Consolas","SFMono-Regular",ui-monospace,monospace}
@@ -99,7 +99,7 @@ ul.rules li{margin:0 0 8px}
 @media (max-width:480px){main{padding-top:32px}h1{font-size:23px}.key{font-size:15px;padding:14px 16px}}
 `;
 
-function layout(title: string, body: string, css = ADMIN_CSS): string {
+export function layout(title: string, body: string, css = ADMIN_CSS): string {
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -113,36 +113,57 @@ export function messagePage(title: string, message: string): string {
   return layout(title, `<h1>${esc(title)}</h1><p>${esc(message)}</p>`);
 }
 
-function permissionBoxes(selected: readonly Permission[], formId?: string): string {
+export function permissionBoxes(selected: readonly Permission[], formId?: string): string {
   const formAttr = formId ? ` form="${esc(formId)}"` : '';
   return PERMISSIONS.map(
     (p) => `<label><input type="checkbox" name="perm" value="${p}"${formAttr}${selected.includes(p) ? ' checked' : ''}> ${PERMISSION_LABELS[p]}</label>`,
   ).join(' ');
 }
 
-function modeSelect(mode: User['mode'], formId?: string): string {
+export function modeSelect(mode: User['mode'], formId?: string): string {
   const formAttr = formId ? ` form="${esc(formId)}"` : '';
   return `<select name="mode"${formAttr}>${(['mock', 'real'] as const)
     .map((m) => `<option value="${m}"${m === mode ? ' selected' : ''}>${MODE_LABELS[m]}</option>`)
     .join('')}</select>`;
 }
 
+const STATUS_LABELS: Record<UserStatus, string> = {
+  approved: '승인됨 (키 입력 전)',
+  active: '사용 중',
+  suspended: '<b class="warn">정지</b>',
+};
+
+function consentLabel(consent: Consent | null): string {
+  return consent ? `동의 ${esc(consent.version)} (${esc(kst(consent.at))})` : '동의 없음';
+}
+
+/**
+ * 사용자 카드. 버튼은 상태에 맞는 것만: 초대 링크는 승인됨·사용 중, 재개는 정지된 사용자, 메일은 메일이 있는 사용자.
+ * 메일 넣기는 메일 없는 사용자. 키 묶음 해제 옆에 키 다툼을 푸는 방법
+ */
 function userCard(u: User): string {
   const id = esc(u.id);
   const editForm = `edit-${id}`;
   const action = (path: string, label: string, extra = '') =>
     `<form class="inline" method="post" action="/admin/users/${id}/${path}">${extra}<button>${label}</button></form>`;
+  const emailForm = !u.email
+    ? `<form class="row" method="post" action="/admin/users/${id}/email"><input type="email" name="email" placeholder="메일 주소" required maxlength="254"> <button>메일 넣기</button></form>`
+    : '';
   return `<div class="card">
   <form id="${editForm}" method="post" action="/admin/users/${id}"></form>
   <div class="row"><input type="text" name="name" value="${esc(u.name)}" form="${editForm}" required maxlength="40">
     ${modeSelect(u.mode, editForm)}
-    <span>${u.status === 'active' ? '사용 중' : '<b class="warn">정지</b>'}</span></div>
+    <span>${STATUS_LABELS[u.status]}</span></div>
+  <div class="row">메일 ${u.email ? esc(u.email) : '없음'} · ${consentLabel(u.consent)}</div>
   <div class="row">${permissionBoxes(u.permissions, editForm)} <button form="${editForm}">권한 저장</button></div>
   <div class="row muted">접속 토큰 ${u.tokenHash ? '발급됨' : '아직 없음'} · 키움 키 ${u.keyPin ? '묶임' : '안 묶임'} · 최근 사용 ${esc(kst(u.lastUsedAt))}</div>
+  ${emailForm}
   <div class="row">
-    ${action('invite', '초대 링크 만들기')}
-    ${u.status === 'active' ? action('suspend', '정지') : action('resume', '재개')}
-    ${u.keyPin ? action('unpin', '키 묶음 해제') : ''}
+    ${u.status === 'approved' || u.status === 'active' ? action('invite', '초대 링크 만들기') : ''}
+    ${u.status === 'suspended' ? action('resume', '재개') : action('suspend', '정지')}
+    ${u.keyPin ? `${action('unpin', '키 묶음 해제')} <span class="muted">키 다툼이면 잘못 가진 사용자를 삭제하거나, 정지한 뒤 키 묶음 해제하세요. 묶음 해제만 하면 그 사용자가 다음 요청에서 키를 다시 묶습니다.</span>` : ''}
+    ${u.email ? action('consent-mail', '동의 메일') : ''}
+    ${u.email && u.status === 'active' ? action('reissue-mail', '재발급 메일') : ''}
     ${action('delete', '삭제', '<label class="muted"><input type="checkbox" name="confirm" required> 삭제 확인</label> ')}
   </div>
 </div>`;
@@ -168,19 +189,21 @@ function orderTable(orders: OrderEntry[]): string {
   const amend = (o: OrderEntry) => o.side === 'cancel' || o.side === 'modify';
   const rows = orders
     .map(
-      (o) => `<tr><td>${esc(kst(o.at))}</td><td>${esc(o.userName)}</td><td>${MODE_LABELS[o.mode]}</td>
+      (o) => `<tr><td>${esc(kst(o.at))}</td><td>${esc(o.userName)}</td><td>${esc(o.email ?? '-')}</td><td>${MODE_LABELS[o.mode]}</td>
 <td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${o.side === 'reserve-cancel' ? '-' : amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
 <td>${orderKind(o)}</td><td>${outcome[o.outcome]}</td>
 <td>${esc(o.orderNo ?? '')}</td><td>${esc(o.message)}</td></tr>`,
     )
     .join('');
-  return `<table><tr><th>시각(KST)</th><th>사용자</th><th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table>`;
+  return `<table><tr><th>시각(KST)</th><th>사용자</th><th>메일</th><th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table>`;
 }
 
-export function adminPage(adminEmail: string, users: User[], orders: OrderEntry[]): string {
+/** top: 사용자 목록 위에 넣을 신청 받기·메일 현황·신청 목록 (admin-pages.ts 가 그리고 값을 이스케이프한 HTML) */
+export function adminPage(adminEmail: string, users: User[], orders: OrderEntry[], top = ''): string {
   return layout(
     '키움 중계 서버 관리',
     `<h1>키움 중계 서버 관리</h1><p class="muted">${esc(adminEmail)} 로 로그인됨</p>
+${top}
 <h2>사용자</h2>
 ${users.map(userCard).join('') || '<p class="muted">등록된 사용자가 없습니다.</p>'}
 <div class="card"><form method="post" action="/admin/users">
@@ -192,37 +215,10 @@ ${orderTable(orders)}`,
   );
 }
 
-export function inviteCreatedPage(user: User, link: string): string {
-  return layout(
-    '초대 링크',
-    `<h1>${esc(user.name)}님 초대 링크</h1>
-<p class="token">${esc(link)}</p>
-<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. 24시간 안에 쓸 수 있습니다. 링크에서 키움 앱 키와 시크릿 키를 넣으면 통합 키가 한 번 나오고, 그때 기존 통합 키(접속 토큰)는 무효가 됩니다.</p>
-<p class="muted">이 화면을 벗어나면 링크를 다시 볼 수 없습니다. 잃어버리면 새로 만드세요.</p>
-<p><a href="/admin">관리 화면으로</a></p>`,
-  );
-}
-
-export function invitePromptPage(user: User, serverIp: string, error?: string): string {
-  const mode = MODE_LABELS[user.mode];
-  return layout(
-    '키움 중계 서버 초대',
-    `<main>
-<h1>${esc(user.name)}님, Muse 에 넣을 통합 키를 만드세요</h1>
-<p class="lead">키움 REST API 에서 받은 <b>${mode}</b> 앱 키와 시크릿 키를 넣으면, 세 값을 이어 붙인 통합 키가 한 번만 나옵니다. 그 값을 Muse 에 열려 있는 통합 키 입력 화면에 붙여 넣으면 됩니다.</p>
-${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
-<form method="post">
-<label for="appKey">키움 앱 키</label>
-<input type="text" name="appKey" id="appKey" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
-<label for="secretKey">키움 시크릿 키</label>
-<input type="text" name="secretKey" id="secretKey" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
-<button>통합 키 만들기</button>
-<p class="note">키는 통합 키를 만드는 데만 쓰고 서버에 저장하지 않습니다.</p>
-</form>
-<p class="note">이 링크는 Muse 에게 주지 말고 직접 여세요. 통합 키를 만들기 전까지는 링크를 다시 열 수 있습니다.</p>
-
-<h2>아직 키움 키가 없다면</h2>
-<ol class="steps">
+/** 키움 REST API 키를 받는 단계 (키 입력 화면, 신청 확인 화면). last 는 마지막 단계 문구 */
+export function kiwoomSteps(userMode: User['mode'], serverIp: string, last: string): string {
+  const mode = MODE_LABELS[userMode];
+  return `<ol class="steps">
 <li><strong>PC 에서 키움 포털에 로그인합니다.</strong>
 <p><a href="${KIWOOM_PORTAL}">${KIWOOM_PORTAL}</a></p>
 <p>간편인증(QR)은 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 QR 버튼을 눌러, PC 화면의 QR 을 찍습니다. 간편인증을 등록하지 않았다면 "간편인증 등록"부터 합니다.</p>
@@ -234,11 +230,8 @@ ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
 <li><strong>앱의 허용 IP 에 이 서버 IP 를 넣습니다.</strong>
 <p><code class="ip">${esc(serverIp)}</code></p>
 <p class="note">이 IP 가 없으면 키움이 요청을 거절합니다.</p></li>
-<li><strong>이 화면으로 돌아와 두 키를 넣습니다.</strong></li>
-</ol>
-</main>`,
-    INVITE_CSS,
-  );
+<li><strong>${esc(last)}</strong></li>
+</ol>`;
 }
 
 export function inviteRevealPage(user: User, combinedKey: string, origin: string, serverIp: string): string {

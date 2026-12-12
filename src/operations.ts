@@ -566,7 +566,7 @@ export interface FillWaitTiming {
   setupMs: number;
   /** waitSec 1 이 몇 ms 인가 */
   secondMs: number;
-  /** 주문 뒤 실시간 접속이 끊겼을 때 남은 시간 동안 조회하는 간격(ms) */
+  /** 주문 뒤 실시간 접속이 끊겼을 때 남은 시간 동안 조회하는 간격(ms). 마지막 조회는 한도 + 이 간격 안에서만 */
   pollMs: number;
   /** 요청을 받은 때부터 기다림이 끝나야 하는 한도(ms). 그 뒤 조회 한 번까지 클라이언트 시간 제한(60초) 안에 */
   budgetMs: number;
@@ -663,25 +663,48 @@ async function sendOrder<S, R>(
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** p 가 end(ms 시각)까지 끝나지 않으면 null. p 는 계속 돌지만 결과는 버린다 (조회에만 쓴다: 다시 보내는 일이 없다) */
+function capped<T>(p: Promise<T>, end: number): Promise<T | null> {
+  if (end === Infinity) return p;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, end - Date.now()));
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
+const FILL_LATE_MSG = '요청 시간 안에 체결을 확인하지 못했습니다. 주문은 접수됐으니 order-status 로 다시 확인하세요.';
+
 /**
  * 접수 직후 체결 확인. 조회만 하고 주문은 절대 다시 보내지 않는다.
  * filled 가 보이면 멈추고, 조회가 한 번이라도 실패하면 그만둔다 (주문 응답은 그대로 성공).
  * until(ms 시각)을 주면 첫 조회 뒤로는 그 시각을 넘겨 새로 조회하지 않는다.
+ * end(ms 시각)를 주면 첫 조회도 그 시각을 넘겨 시작하지 않고, 하던 조회도 그때 기다리기를 그만둔다 (요청 한도).
  */
-async function checkFill(ctx: Ctx, orderNo: string | null, code: string, waits: readonly number[], until = Infinity) {
+async function checkFill(ctx: Ctx, orderNo: string | null, code: string, waits: readonly number[], until = Infinity, end = Infinity) {
   if (!orderNo) return { status: 'unknown' as const, error: '키움이 주문번호를 주지 않아 체결을 확인하지 못했습니다.' };
   let last: Awaited<ReturnType<typeof orderStatus>> | null = null;
+  let cut = false;
   try {
     for (const ms of waits) {
       if (last && Date.now() + ms >= until) break;
+      if (Date.now() + ms >= end) {
+        cut = true;
+        break;
+      }
       await sleep(ms);
-      last = await orderStatus(ctx, orderNo, code);
+      const look = await capped(orderStatus(ctx, orderNo, code), end);
+      if (!look) {
+        cut = true;
+        break;
+      }
+      last = look;
       if (last.status === 'filled') break;
     }
   } catch (e) {
     return { status: 'unknown' as const, error: e instanceof Error ? e.message : String(e) };
   }
-  if (!last) return { status: 'unknown' as const, error: '체결을 확인하지 않았습니다.' };
+  if (!last) return { status: 'unknown' as const, error: cut ? FILL_LATE_MSG : '체결을 확인하지 않았습니다.' };
   return { status: last.status, filledQty: last.filledQty, remainingQty: last.remainingQty, filledPrice: last.filledPrice };
 }
 
@@ -702,12 +725,14 @@ function fillFromEvent(e: FillEvent) {
  * 접수 뒤 실시간 00 으로 체결을 기다린다 (주문은 절대 다시 보내지 않는다). 그 주문의 이벤트 중 마지막 것을 쓰고,
  * 다 체결되거나(미체결 0) 취소·거부되거나 마감 시각이 되면 멈춘 뒤 실시간 접속을 닫는다.
  * 마감까지 맞는 이벤트가 없었으면 조회 한 번, 취소·확인처럼 수량을 믿기 어려우면 평소 체결 확인(checkWaits, 목록이 늦게
- * 나타날 수 있어서), 접속이 끊겼으면 남은 시간 동안 조회. 어느 조회도 마감 시각을 넘겨 새로 시작하지 않는다 (첫 조회는 늘 함).
+ * 나타날 수 있어서), 접속이 끊겼으면 남은 시간 동안 조회. 어느 조회도 마감 시각을 넘겨 새로 시작하지 않는다 (첫 조회는 함).
+ * end 는 요청 한도: 첫 조회도 그 시각을 넘기면 하지 않고, 하던 조회도 거기서 끊는다 (그때는 status "unknown").
  */
 async function waitForFill(
-  ctx: Ctx, watch: FillWatch, orderNo: string | null, code: string, deadline: number, timing: FillWaitTiming, checkWaits: readonly number[],
+  ctx: Ctx, watch: FillWatch, orderNo: string | null, code: string, deadline: number, end: number, timing: FillWaitTiming,
+  checkWaits: readonly number[],
 ) {
-  const poll = async (waits: readonly number[]) => ({ ...(await checkFill(ctx, orderNo, code, waits, deadline)), source: 'poll' as const });
+  const poll = async (waits: readonly number[]) => ({ ...(await checkFill(ctx, orderNo, code, waits, deadline, end)), source: 'poll' as const });
   if (!orderNo) {
     watch.close();
     return poll([0]);
@@ -736,7 +761,8 @@ async function waitForFill(
   return poll([0, ...Array<number>(more).fill(step)]);
 }
 
-export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools) {
+/** arrivedAt: 이 요청이 서버에 도착한 시각 (Date.now 기준). 체결 기다림은 여기서부터 잰다 (묶기가 걸린 시간만큼 짧아진다) */
+export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools, arrivedAt = Date.now()) {
   const summary = { side, code: order.code, qty: order.qty, type: order.type, price: order.price, mode: ctx.user.mode };
   if (!order.confirm) {
     return {
@@ -758,6 +784,7 @@ export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInp
     at: new Date().toISOString(),
     userId: ctx.user.id,
     userName: ctx.user.name,
+    email: ctx.user.email,
     mode: ctx.user.mode,
     side,
     code: order.code,
@@ -765,7 +792,6 @@ export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInp
     type: order.type,
     price: order.price,
   };
-  const entered = Date.now();
   // waitSec 가 있으면 주문을 보내기 전에 실시간 00 을 등록해 둔다 (체결 통보가 주문 응답보다 먼저 올 수 있음).
   // 준비는 setupMs 안에서만 하고, 안 되면 null 이라 주문은 그대로 한 번 나간다
   const watch = order.waitSec > 0
@@ -788,8 +814,11 @@ export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInp
     } else if (!watch) {
       fill = { ...(await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs)), source: 'poll' as const };
     } else {
-      const deadline = Math.min(Date.now() + order.waitSec * tools.fillWait.secondMs, entered + tools.fillWait.budgetMs);
-      fill = await waitForFill(ctx, watch, sent.body.orderNo, order.code, deadline, tools.fillWait, tools.fillWaitsMs);
+      // 기다림은 요청이 도착한 때부터 budgetMs 안에 끝나고, 마지막 조회도 거기에 조회 간격 한 번을 더한 때까지만.
+      // 이미 지났으면 기다리지 않고 바로 답한다 (주문은 위에서 한 번 나갔고, 결과는 오류가 아니다)
+      const deadline = Math.min(Date.now() + order.waitSec * tools.fillWait.secondMs, arrivedAt + tools.fillWait.budgetMs);
+      const end = arrivedAt + tools.fillWait.budgetMs + tools.fillWait.pollMs;
+      fill = await waitForFill(ctx, watch, sent.body.orderNo, order.code, deadline, end, tools.fillWait, tools.fillWaitsMs);
     }
     return { status: sent.status, body: { ...sent.body, fill } };
   } finally {
@@ -846,6 +875,7 @@ export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInpu
     at: new Date().toISOString(),
     userId: ctx.user.id,
     userName: ctx.user.name,
+    email: ctx.user.email,
     mode: ctx.user.mode,
     side: action,
     code: input.code,
@@ -944,6 +974,7 @@ export async function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: Or
     at: new Date().toISOString(),
     userId: ctx.user.id,
     userName: ctx.user.name,
+    email: ctx.user.email,
     mode: ctx.user.mode,
     side: side === 'buy' ? 'reserve-buy' : 'reserve-sell',
     code: order.code,
@@ -1021,6 +1052,7 @@ export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, too
     at: new Date().toISOString(),
     userId: ctx.user.id,
     userName: ctx.user.name,
+    email: ctx.user.email,
     mode: ctx.user.mode,
     side: 'reserve-cancel',
     code: '',

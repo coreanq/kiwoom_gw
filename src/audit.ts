@@ -2,7 +2,7 @@
  * 주문 기록 (JSON Lines). 키·시크릿·토큰은 절대 넣지 않는다.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Mode } from './store.ts';
 
@@ -13,6 +13,8 @@ export interface OrderEntry {
   at: string;
   userId: string;
   userName: string;
+  /** 사용자의 메일. 메일이 없는 사용자(배포 전 사용자)는 null. 예전 기록 줄에는 이 필드가 없다 */
+  email: string | null;
   mode: Mode;
   /**
    * buy 매수, sell 매도, cancel 취소, modify 정정, reserve-buy 예약매수, reserve-sell 예약매도, reserve-cancel 예약취소
@@ -54,5 +56,27 @@ export class OrderLog {
     if (!existsSync(this.file)) return [];
     const lines = readFileSync(this.file, 'utf8').trim().split('\n').filter(Boolean);
     return lines.slice(-limit).reverse().map((l) => JSON.parse(l) as OrderEntry);
+  }
+
+  /**
+   * maxAgeMs 보다 오래된 기록을 지우고 지운 수를 돌려준다. 읽을 수 없는 줄은 건드리지 않는다.
+   * 읽기부터 바꿔 쓰기까지 await 가 없어서 그 사이 append 가 끼어들지 않는다
+   */
+  pruneOlderThan(maxAgeMs: number, nowMs: number = Date.now()): number {
+    if (!existsSync(this.file)) return 0;
+    const cutoff = nowMs - maxAgeMs;
+    const lines = readFileSync(this.file, 'utf8').split('\n').filter(Boolean);
+    const kept = lines.filter((l) => {
+      try {
+        return !(Date.parse((JSON.parse(l) as OrderEntry).at) < cutoff);
+      } catch {
+        return true;
+      }
+    });
+    if (kept.length === lines.length) return 0;
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, kept.map((l) => `${l}\n`).join(''), { mode: 0o600 });
+    renameSync(tmp, this.file);
+    return lines.length - kept.length;
   }
 }

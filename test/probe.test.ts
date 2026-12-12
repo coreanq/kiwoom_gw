@@ -12,7 +12,8 @@ import { probeRealtime } from '../src/kiwoom/probe.ts';
 import { SocketTimeout, type Socket } from '../src/kiwoom/socket.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { keyFingerprint } from '../src/auth.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -191,6 +192,8 @@ function setupApp(permissions: Permission[] = ['info']) {
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') }); // 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
   const get = (path: string) => app.request(path, { headers: { authorization: `Bearer ${token}.APPKEY-1.SECRET-1` } });
   return { fake, server, get };
 }

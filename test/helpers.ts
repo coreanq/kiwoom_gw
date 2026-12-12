@@ -1,5 +1,10 @@
 /** 테스트용 가짜 키움 서버 (fetch 대체). 실제 네트워크는 쓰지 않는다. */
 
+import { NOTICE_VERSION } from '../src/notice.ts';
+
+/** 현재 고지 버전에 동의한 사용자 (고지 동의 확인을 지나는 /api 테스트용) */
+export const currentConsent = () => ({ version: NOTICE_VERSION, at: '2026-12-11T00:00:00.000Z' });
+
 export interface Call {
   url: string;
   headers: Record<string, string>;

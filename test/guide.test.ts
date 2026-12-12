@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { guideText } from '../src/guide.ts';
 
 const text = guideText('https://gw.test');
@@ -149,4 +150,157 @@ test('the guide explains waiting for the fill: --wait, fill.source, rejected, ne
   assert.match(reference, /"fill": \{[^\n]*source/);
   assert.match(section('최근 추가 (2026-12-11)'), /--wait/);
   assert.match(section('안 되는 것'), /실시간 알림\(push\)/, 'push notifications are still not available');
+});
+
+// ── 메일 링크, 403 이유, notice, 실시간 접속, 문서 ──────────────────────
+
+const repoFile = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('Muse asks "메일로 받은 링크가 있나요?" before it opens the secure input for the combined key', () => {
+  const question = '메일로 받은 링크가 있나요?';
+  assert.ok(rules.includes(question), 'the rules carry the question');
+  const first = rules.split('\n- ')[1];
+  assert.ok(first.indexOf(question) >= 0 && first.indexOf(question) < first.indexOf('보안 저장소 입력 화면을 띄워'), 'asked before opening the input (first rule)');
+  const step4 = text.split('### 4단계')[1].split('\n### ')[0];
+  assert.ok(step4.indexOf(question) >= 0 && step4.indexOf(question) < step4.indexOf('보안 저장소 입력 화면'), 'asked before opening the input (step 4)');
+  assert.match(first, /없으면[^\n]*\/apply/, 'no link: point the user to /apply');
+  assert.match(first, /\/recover/, 'lost key or link: /recover');
+});
+
+test('Muse never fills /apply, never opens or posts mail links, never asks for a pasted link; the user opens them', () => {
+  assert.match(rules, /\/apply[^\n]*(채우|제출)[^\n]*(마세요|않)/, 'never fills the application form');
+  assert.match(rules, /\/recover[^\n]*(메일 주소|이메일)[^\n]*(직접|본인)/, 'the user types the email on /recover themselves');
+  const link = rules.split('\n- ').find((r) => r.includes('/invite/') && r.includes('/l/'));
+  assert.ok(link, 'one rule names both /l/ and the old /invite/ links');
+  assert.match(link, /열지/);
+  assert.match(link, /POST/);
+  assert.match(link, /붙여[^\n]*(달라|넣으라)/, 'does not ask the user to paste the link');
+  assert.match(link, /브라우저[^\n]*직접|직접[^\n]*브라우저/, 'the user opens it in their own browser');
+  assert.match(text.split('## 사람이 보고 있다면')[1].split('\n## ')[0], /\/apply/, 'the human section tells where to apply');
+});
+
+test('the errors section gives the 403 reasons (permission, consent needed, suspended, key taken) and the notice field', () => {
+  const s = section('오류와 대처');
+  const e403 = s.split('\n- ').filter((l) => /^403/.test(l)).join('\n');
+  assert.match(e403, /동의[^\n]*(메일로 받은|동의 링크)[^\n]*동의/, 'consent: agree from the mailed link');
+  assert.match(e403, /정지[^\n]*운영자/, 'suspended: contact the operator');
+  assert.match(e403, /권한/, 'the permission 403 is still explained');
+  assert.match(e403, /"이미 다른 사용자에게 등록되어 있습니다"[^\n]*다른 키로 다시 해 보지 말고[^\n]*운영자에게 문의/, 'key taken: no retry with other keys, contact the operator');
+  assert.ok(!s.split('\n- ').some((l) => /^503/.test(l)), 'the relay itself no longer answers 503');
+  assert.doesNotMatch(text, /겹쳐|키 다시 넣기/, 'no stopped-for-overlap rule or re-key link anywhere in the guide');
+  assert.match(s, /notice[^\n]*그대로/, 'the notice text is told as it is');
+  assert.match(reference, /notice/, 'the reference documents the notice field');
+});
+
+test('the order section says Kiwoom allows one realtime connection per app key, and what that means for waiting', () => {
+  const orders = usage.split('\n### 주문')[1].split('\n### ')[0];
+  assert.match(orders, /키움은 앱 키 하나에 실시간 접속 하나만 허용합니다\. 같은 앱 키로 다른 프로그램이 실시간 접속 중이면 체결을 기다리는 동안 그 접속이 끊기고, 반대로 그 프로그램이 접속하면 이쪽은 조회로 확인합니다\./);
+});
+
+test('the recent additions do not tell users to re-download kiwoom_gw.py for something the server does (condition changes)', () => {
+  const s = section('최근 추가 (2026-12-11)');
+  for (const line of s.split('\n')) {
+    assert.ok(!(/changes/.test(line) && /다시 받/.test(line)), `changes is not a re-download item: ${line}`);
+  }
+  assert.match(s, /changes[^\n]*서버/, 'says changes comes from the server');
+  assert.match(s, /다시 받[^\n]*(notice|403|503)|(notice|403|503)[^\n]*다시 받/, 'the client printing notice and 403/503 messages is a real re-download item');
+});
+
+test('README lists the new env vars with a meaning, and points to the operator steps in docs/deploy.md', () => {
+  const readme = repoFile('README.md');
+  for (const name of ['EMAIL_ACCOUNT_ID', 'EMAIL_API_TOKEN', 'EMAIL_FROM', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'OPERATOR_CONTACT',
+    'MAIL_DAILY_CONFIRM', 'MAIL_DAILY_RECOVER', 'MAIL_DAILY_ADMIN', 'MAIL_MONTHLY']) {
+    assert.match(readme, new RegExp(`\\| \`${name}\`[^\\n]*\\|[^\\n]+\\|`), `README table row for ${name}`);
+  }
+  for (const [name, d] of [['MAIL_DAILY_CONFIRM', '50'], ['MAIL_DAILY_RECOVER', '20'], ['MAIL_DAILY_ADMIN', '30'], ['MAIL_MONTHLY', '2700']]) {
+    assert.match(readme, new RegExp(`\\| \`${name}\`[^\\n]*기본 ${d}`), `${name} shows its default ${d}`);
+  }
+  assert.match(readme, /\/apply/);
+  assert.match(readme, /docs\/deploy\.md[^\n]*(신청|운영자 설정|공개 신청)|(신청|운영자 설정|공개 신청)[^\n]*docs\/deploy\.md/);
+});
+
+test('docs/deploy.md: backup first, the operator steps in order, a live-check list, secrets only in pm2 config', () => {
+  const deploy = repoFile('docs/deploy.md');
+  assert.match(deploy, /백업[^\n]*data\/users\.json|data\/users\.json[^\n]*백업/);
+  const order = ['SPF', 'EMAIL_ACCOUNT_ID', 'TURNSTILE_SITE_KEY', 'OPERATOR_CONTACT', 'Email Routing', '/admin', '신청 받기 켜기']
+    .map((k) => {
+      const i = deploy.indexOf(k, deploy.indexOf('공개 신청 열기'));
+      assert.ok(i >= 0, `operator steps mention ${k}`);
+      return i;
+    });
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'operator steps come in this order');
+  assert.match(deploy, /DKIM/);
+  assert.match(deploy, /Email Sending/);
+  assert.match(deploy, /실제 브라우저|브라우저로[^\n]*\/apply/);
+  assert.match(deploy, /Turnstile[^\n]*(CSP|위젯)/);
+  assert.match(deploy, /src\/notice\.ts/);
+  assert.match(deploy, /본인[^\n]*(메일|주소)[^\n]*(시험|테스트)|시험 신청|테스트 신청/);
+  assert.match(deploy, /pm2[^\n]*(비밀|값)[^\n]*(저장소|채팅)|(저장소|채팅)[^\n]*pm2/, 'secrets only in the pm2 config, not the repo or chat');
+});
+
+test('docs/deploy.md: the first deploy, then the users.json wipe, then the operator re-created; the key dispute steps; the update steps in order', () => {
+  const deploy = repoFile('docs/deploy.md');
+  const s7 = deploy.split('## 7.')[1].split('\n## ')[0];
+  assert.match(s7, /처음 배포한 직후 `data\/users\.json` 을 지우고/, 'delete users.json right after the first deploy');
+  assert.match(s7, /예전 사용자는 옮기지 않습니다/);
+  const deployAt = s7.indexOf('bash ~/cloudshell-deploy.sh');
+  const wipe = "bash ~/kiwoom_vm.sh '. ~/.nvm/nvm.sh; pm2 stop kiwoom-gw && rm -f ~/kiwoom-gw/data/users.json && pm2 restart kiwoom-gw'";
+  const wipeAt = s7.indexOf(wipe);
+  const recreateAt = s7.search(/사용자 추가 → 초대 링크 만들기 → [^\n]*키움 키를 넣고 고지에 동의 → [^\n]*통합 키를 Muse 에/);
+  assert.ok(deployAt >= 0 && wipeAt >= 0 && recreateAt >= 0, 'deploy, wipe and re-create are all there');
+  assert.ok(deployAt < wipeAt && wipeAt < recreateAt, 'deploy first (users.json still there), then stop-delete-restart in one command, then re-create the operator');
+  assert.match(s7, /\*\*데이터를 반드시 백업\*\*/, 'the backup is required');
+  assert.match(s7, /새 빌드는 처음 읽을 때 파일을 새 모양으로 바꿔 씁니다/, 'the new build rewrites the old file on first load');
+  assert.match(s7, /되돌아가면 1번의 백업으로 `data\/users\.json` 을 되돌립니다/, 'after a rollback, restore users.json from the step-1 backup');
+  assert.doesNotMatch(s7, /되돌릴 것이 없습니다/);
+  assert.match(s7, /같은 키를 묶은 사용자들은[^\n]*그대로 쓰게 됩니다[^\n]*처음 묶을 때만/, 'not wiping keeps old shared keys working');
+  assert.match(s7, /메모리의 사용자를 파일에 다시 써 넣지 못하게 먼저 멈춥니다/, 'why it stops before deleting');
+  assert.doesNotMatch(s7, /pm2 reload/, 'does not rely on reload starting a stopped app');
+  const dispute = deploy.split('## 키 다툼')[1].split('\n## ')[0];
+  assert.match(dispute, /403/);
+  assert.match(dispute, /아무도 멈추지 않습니다/);
+  assert.match(dispute, /\*\*삭제\*\*하거나 \*\*정지한 뒤 키 묶음 해제\*\*/, 'delete, or suspend then unpin');
+  assert.match(dispute, /\*\*키 묶음 해제만 하면\*\*[^\n]*다시 묶습니다/, 'unpin alone lets them re-bind');
+
+  const update = deploy.split('## 업데이트')[1].split('\n## ')[0];
+  const steps = [...update.matchAll(/^(\d)\. (.*)$/gm)].map((m) => m[2]);
+  assert.match(steps[0], /백업/, 'the backup comes first');
+  const at = (re: RegExp) => steps.findIndex((s) => re.test(s));
+  assert.ok(at(/pack\.sh/) < at(/ecosystem\.config\.cjs/) && at(/ecosystem\.config\.cjs/) < at(/cloudshell-deploy/), steps.join(' | '));
+  assert.doesNotMatch(update, /\d번 전에/, 'no step says to do it before an earlier-numbered one');
+});
+
+test('the example pm2 config has the new settings as empty placeholders with Korean comments', () => {
+  const example = repoFile('deploy/ecosystem.config.cjs.example');
+  for (const name of ['EMAIL_ACCOUNT_ID', 'EMAIL_API_TOKEN', 'EMAIL_FROM', 'TURNSTILE_SITE_KEY', 'TURNSTILE_SECRET_KEY', 'OPERATOR_CONTACT']) {
+    assert.match(example, new RegExp(`${name}: '',\\s*//[^\\n]*[가-힣]`), `${name} is an empty placeholder with a comment`);
+  }
+});
+
+test('a fresh install: the example config passes check_config once make_config has filled it in', () => {
+  // vm-install.sh 의 make_config 가 하는 sed 치환을 그대로 읽어 같은 순서로 적용한다 (스크립트와 어긋나지 않게)
+  const script = repoFile('deploy/vm-install.sh');
+  const makeConfig = script.split('make_config() {')[1].split('\n}')[0];
+  const subs = [...makeConfig.matchAll(/-e "s#(.+?)#(.*?)#"/g)];
+  assert.equal(subs.length, 5, 'make_config replaces five values');
+  const env: Record<string, string> = { PUBLIC_ORIGIN: 'https://gw.test', SERVER_IP: '192.0.2.10' };
+  let config = repoFile('deploy/ecosystem.config.cjs.example');
+  for (const [, pattern, replacement] of subs) {
+    const value = replacement.replace(/\$(\w+)/g, (_, name: string) => env[name]);
+    // sed 는 줄마다 첫 일치 하나: '.*' 는 그 줄 안에서만 늘어난다 (JS 의 . 도 줄바꿈을 넘지 않는다)
+    config = config.replace(new RegExp(pattern, 'g'), () => value);
+  }
+  assert.ok(config.includes("PUBLIC_ORIGIN: 'https://gw.test'"), 'the substitutions applied');
+  // check_config 는 설정 파일에 '<' 가 하나라도 있으면 설치를 멈춘다
+  const left = config.split('\n').filter((line) => line.includes('<'));
+  assert.deepEqual(left, [], 'no "<" left for check_config to stop on');
+});
+
+test('the docs carry placeholders only: no real address, domain or IP', () => {
+  for (const f of ['README.md', 'docs/deploy.md', 'deploy/ecosystem.config.cjs.example']) {
+    const body = repoFile(f);
+    assert.doesNotMatch(body, /[\w.+-]+@(?!<)[\w-]+\.[A-Za-z]{2,}/, `${f} has no real email address`);
+    assert.doesNotMatch(body, /\b(?!127\.0\.0\.1\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/, `${f} has no IP address`);
+  }
+  assert.match(repoFile('docs/deploy.md'), /support@<도메인>/);
 });

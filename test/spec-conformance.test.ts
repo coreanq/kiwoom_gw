@@ -14,11 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
 import { KiwoomClient, type KiwoomRequest, type KiwoomResult } from '../src/kiwoom/client.ts';
-import type { KiwoomCreds } from '../src/auth.ts';
+import { keyFingerprint, type KiwoomCreds } from '../src/auth.ts';
 import type { Mode } from '../src/store.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS } from './helpers.ts';
+import { ENDPOINTS, currentConsent } from './helpers.ts';
 
 interface TrSpec {
   path: string;
@@ -157,6 +157,8 @@ async function runDrives() {
   });
   const user = store.createUser({ name: '명세', mode: 'mock', permissions: ['info', 'balance', 'buy', 'sell', 'condition'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { keyPin: keyFingerprint('K') }); // 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
   const headers = { authorization: `Bearer ${token}.K.S`, 'content-type': 'application/json' };
   const statuses: string[] = [];
   for (const d of DRIVES) {

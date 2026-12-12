@@ -16,6 +16,13 @@ module.exports = {
         ACCESS_TEAM_DOMAIN: '<팀이름>.cloudflareaccess.com',
         ACCESS_AUD: '<Access 앱의 Application Audience (AUD) 태그>',
         ADMIN_EMAILS: '<관리자 이메일, 여러 개면 쉼표>',
+        // 아래는 공개 신청(/apply)용. 비밀값은 이 파일(VM)에만 넣고 저장소·채팅에는 적지 않습니다. 순서는 docs/deploy.md 참고.
+        EMAIL_ACCOUNT_ID: '', // Cloudflare 계정 ID (Email Sending)
+        EMAIL_API_TOKEN: '', // Email Sending 권한만 준 Cloudflare API 토큰
+        EMAIL_FROM: '', // 보내는 주소 (예: no-reply@도메인, Email Sending 에 등록한 도메인)
+        TURNSTILE_SITE_KEY: '', // Turnstile 위젯 사이트 키 (이 서버 호스트 이름용)
+        TURNSTILE_SECRET_KEY: '', // Turnstile 위젯 시크릿 키
+        OPERATOR_CONTACT: '', // 문의처 주소 (예: support@도메인). 메일 답장도 여기로 오니 받을 수 있게 Email Routing 설정
       },
     },
   ],

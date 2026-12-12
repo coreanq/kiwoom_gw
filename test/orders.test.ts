@@ -2,14 +2,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Permission } from '../src/store.ts';
 import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { keyFingerprint } from '../src/auth.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell'], clock = { now: Date.UTC(2026, 11, 10, 1, 0) }) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-orders-'));
@@ -24,11 +25,13 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell'], c
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') }); // 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
   const headers = { authorization: `Bearer ${token}.APPKEY-1.SECRET-1` };
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
     app.request(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { app, fake, get, post, orderLog, clock };
+  return { app, fake, get, post, orderLog, clock, store, user, dir };
 }
 
 const ok = (body: Record<string, unknown>, headers?: Record<string, string>) => ({ body: { return_code: 0, return_msg: '', ...body }, headers });
@@ -453,7 +456,7 @@ test('cancel and modify need buy or sell', async () => {
 
 test('the admin order log shows cancels and modifies as 취소 and 정정, and old buy/sell entries still read', async () => {
   const { app, orderLog } = setup();
-  const common = { userId: 'u', userName: '홍길동', mode: 'mock' as const, code: '005930', outcome: 'accepted' as const, message: '' };
+  const common = { userId: 'u', userName: '홍길동', email: null, mode: 'mock' as const, code: '005930', outcome: 'accepted' as const, message: '' };
   orderLog.append({ ...common, at: '2026-12-09T01:00:00.000Z', side: 'buy', qty: 7, type: 'market', price: null, orderNo: '0000100' });
   orderLog.append({ ...common, at: '2026-12-09T01:01:00.000Z', side: 'buy', qty: 1, type: 'limit-ioc', price: 75000, orderNo: '0000101' });
   orderLog.append({ ...common, at: '2026-12-09T01:02:00.000Z', side: 'cancel', qty: 0, type: null, price: null, orderNo: '0000102', originalOrderNo: '0000101' });
@@ -475,4 +478,71 @@ test('available refuses a bad query before calling Kiwoom', async () => {
     assert.equal((await get(`/api/orders/available?${q}`)).status, 400, q);
   }
   assert.equal(fake.calls.length, 0);
+});
+
+// ── 주문 기록: 메일, 보관 기간 ───────────────────────────
+
+test('every kind of order log entry carries the user\'s email, or null for a user without one', async () => {
+  const { post, orderLog, store, user } = setup(['buy', 'sell']);
+  store.updateUser(user.id, { email: 'hong@example.com' });
+  await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
+  await post('/api/orders/cancel', { orderNo: '1', code: '005930', confirm: true });
+  await post('/api/reservations/buy', { code: '005930', qty: 1, type: 'limit', price: 299000, confirm: true });
+  await post('/api/reservations/cancel', { seq: '7', registeredDate: '20261210', confirm: true });
+  const entries = orderLog.recent(10);
+  assert.ok(entries.length >= 3);
+  assert.ok(entries.every((e) => e.email === 'hong@example.com'), JSON.stringify(entries.map((e) => [e.side, e.email])));
+
+  store.updateUser(user.id, { email: null });
+  await post('/api/orders/sell', { code: '005930', qty: 1, type: 'market', confirm: true });
+  assert.equal(orderLog.recent(1)[0].email, null);
+});
+
+test('pruneOlderThan drops entries older than the given age and keeps the rest in order', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-prune-'));
+  const file = join(dir, 'orders.jsonl');
+  const log = new OrderLog(file);
+  const now = Date.UTC(2026, 11, 12);
+  const day = 86_400_000;
+  const entry = (ageDays: number, code: string) => ({
+    at: new Date(now - ageDays * day).toISOString(), userId: 'u', userName: '홍길동', email: null, mode: 'mock' as const, side: 'buy' as const,
+    code, qty: 1, type: 'market' as const, price: null, outcome: 'accepted' as const, orderNo: '1', message: '',
+  });
+  log.append(entry(400, 'OLD001'));
+  log.append(entry(365.5, 'OLD002'));
+  log.append(entry(364, 'KEEP01'));
+  log.append(entry(0, 'KEEP02'));
+  appendFileSync(file, `${JSON.stringify({ ...entry(500, 'OLD003'), email: undefined })}\n`); // 예전 모양 (email 없음)
+
+  assert.equal(log.pruneOlderThan(365 * day, now), 3);
+  assert.deepEqual(log.recent(10).map((e) => e.code), ['KEEP02', 'KEEP01']);
+  assert.equal(readFileSync(file, 'utf8').endsWith('\n'), true);
+  assert.equal(log.pruneOlderThan(365 * day, now), 0, 'nothing left to drop');
+  log.append(entry(0, 'KEEP03'));
+  assert.deepEqual(log.recent(10).map((e) => e.code), ['KEEP03', 'KEEP02', 'KEEP01']);
+});
+
+test('pruneOlderThan on a missing or empty file does nothing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-prune-'));
+  assert.equal(new OrderLog(join(dir, 'none.jsonl')).pruneOlderThan(1000, Date.now()), 0);
+  const file = join(dir, 'empty.jsonl');
+  appendFileSync(file, '');
+  assert.equal(new OrderLog(file).pruneOlderThan(1000, Date.now()), 0);
+});
+
+test('the admin order log shows the email, and lines written before the email field existed still render', async () => {
+  const { app, orderLog, dir } = setup();
+  const common = {
+    userId: 'u', userName: '홍길동', mode: 'mock' as const, side: 'buy' as const, code: '005930', qty: 1, type: 'market' as const, price: null,
+    outcome: 'accepted' as const, orderNo: '0000100', message: '',
+  };
+  appendFileSync(join(dir, 'orders.jsonl'), `${JSON.stringify({ ...common, at: '2026-12-09T01:00:00.000Z' })}\n`); // email 필드 없는 예전 줄
+  orderLog.append({ ...common, at: '2026-12-09T01:01:00.000Z', email: '<b>x</b>@example.com', orderNo: '0000101' });
+  const html = await (await app.request('/admin', { headers: { 'cf-access-jwt-assertion': 'good' } })).text();
+  const rows = html.split('<tr>').slice(2);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /&lt;b&gt;x&lt;\/b&gt;@example\.com/, 'escaped');
+  assert.doesNotMatch(rows[0], /<b>x<\/b>/);
+  assert.match(rows[1], /0000100/);
+  assert.doesNotMatch(rows[1], /undefined|null/);
 });

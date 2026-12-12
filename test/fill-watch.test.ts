@@ -12,7 +12,8 @@ import { SocketTimeout, type Socket } from '../src/kiwoom/socket.ts';
 import { KiwoomError } from '../src/kiwoom/errors.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { keyFingerprint } from '../src/auth.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -128,16 +129,18 @@ const ok = (body: Record<string, unknown>) => ({ body: { return_code: 0, return_
 const REG = { trnm: 'REG', grp_no: '1', refresh: '1', data: [{ item: [''], type: ['00'] }] };
 const REMOVE = { trnm: 'REMOVE', grp_no: '1', data: [{ item: [''], type: ['00'] }] };
 
-function setup(opts: { checkWaits?: number[]; budgetMs?: number } = {}) {
+/** unpinned: 키가 아직 안 묶인 사용자 (첫 요청의 묶기가 키움 토큰 발급으로 키를 증명한다) */
+function setup(opts: { checkWaits?: number[]; budgetMs?: number; pollMs?: number; unpinned?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-fill-'));
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
   const server = new FakeServer();
-  /** 키움이 주문(kt10000/kt10001)을 받기 직전·답한 직후에 부른다 */
-  const hooks = { beforeOrder: null as null | (() => void), afterOrder: null as null | (() => void), lookupDelayMs: 0 };
+  /** 키움이 주문(kt10000/kt10001)을 받기 직전·답한 직후에 부른다. tokenDelayMs: 토큰 발급(묶기의 키 증명)을 늦춘다 */
+  const hooks = { beforeOrder: null as null | (() => void), afterOrder: null as null | (() => void), lookupDelayMs: 0, tokenDelayMs: 0 };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const isOrder = String(input).endsWith('/api/dostk/ordr');
     if (isOrder) hooks.beforeOrder?.();
+    if (hooks.tokenDelayMs && String(input).endsWith('/oauth2/token')) await new Promise((r) => setTimeout(r, hooks.tokenDelayMs));
     if (hooks.lookupDelayMs && String(input).endsWith('/api/dostk/acnt')) await new Promise((r) => setTimeout(r, hooks.lookupDelayMs));
     const res = await fake.fetch(input, init);
     if (isOrder) hooks.afterOrder?.();
@@ -148,10 +151,13 @@ function setup(opts: { checkWaits?: number[]; budgetMs?: number } = {}) {
     store, client: new KiwoomClient(ENDPOINTS, fetch, { openSocket: server.open }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
     fillCheckWaitsMs: opts.checkWaits ?? [0],
-    fillWaitTiming: { setupMs: 150, secondMs: 10, pollMs: 0, ...(opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs }) },
+    fillWaitTiming: { setupMs: 150, secondMs: 10, pollMs: opts.pollMs ?? 0, ...(opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs }) },
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['buy', 'sell'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  // 보통은 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
+  if (!opts.unpinned) store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') });
   const post = async (path: string, body: unknown) => {
     const r = await app.request(path, {
       method: 'POST',
@@ -319,7 +325,8 @@ test('a cancel event stops the wait and the quantities come from the usual fill 
 });
 
 test('the whole wait ends within the budget from the request, whatever waitSec says', async () => {
-  const { server, fake, post, ordrCalls, apiIds } = setup({ budgetMs: 40 });
+  // 마지막 조회는 한도 + 조회 간격 한 번 안에서만 한다 (pollMs 0 이면 그 여유가 없어 조회하지 않는다)
+  const { server, fake, post, ordrCalls, apiIds } = setup({ budgetMs: 40, pollMs: 50 });
   fake.reply('/api/dostk/ordr', ok({ ord_no: '0000123' }));
   const started = Date.now();
   const r = await post('/api/orders/buy', market({ waitSec: 45 })); // 450ms (테스트 1초 = 10ms) 이지만 한도는 40ms
@@ -327,6 +334,59 @@ test('the whole wait ends within the budget from the request, whatever waitSec s
   assert.equal(r.body.fill.source, 'poll');
   assert.equal(ordrCalls().length, 1);
   assert.deepEqual(apiIds(), ['kt10000', 'ka10075', 'ka10076'], 'one look after the budget');
+  assertClosed(server);
+});
+
+// 시간은 줄여서 (테스트 1초 = 10ms): 한도 400ms = 40초, 조회 간격 20ms = 2초. 묶기는 첫 요청의 키 증명(토큰 발급)을 늦춰 흉내 낸다
+test('the wait is measured from when the request arrived: binding that took 25 s shortens it, and the order goes out once', async () => {
+  const { server, fake, hooks, post, ordrCalls, apiIds } = setup({ budgetMs: 400, pollMs: 20, unpinned: true });
+  hooks.tokenDelayMs = 250; // 묶기 25초
+  fake.reply('/api/dostk/ordr', ok({ ord_no: '0000123' }));
+  const started = Date.now();
+  const r = await post('/api/orders/buy', market({ waitSec: 45 }));
+  const took = Date.now() - started;
+  assert.equal(r.status, 200);
+  assert.ok(took >= 250, `binding really took its time (${took}ms)`);
+  // 도착부터 재지 않으면 묶기 250 + 기다림 400 으로 650ms 를 넘는다
+  assert.ok(took < 400 + 20 + 160, `ends by arrival + 40 s (+ one poll), took ${took}ms`);
+  assert.equal(r.body.outcome, 'accepted');
+  assert.equal(r.body.fill.source, 'poll');
+  assert.equal(ordrCalls().length, 1, 'the order is sent once');
+  assert.deepEqual(apiIds(), ['kt10000', 'ka10075', 'ka10076'], 'one look at the end');
+  assertClosed(server);
+});
+
+test('when binding used up the whole budget the order still goes out once and the answer comes at once, without a look', async () => {
+  const { server, fake, hooks, post, ordrCalls, apiIds } = setup({ budgetMs: 400, pollMs: 20, unpinned: true });
+  hooks.tokenDelayMs = 450; // 묶기 45초: 주문이 돌아왔을 때 한도(40초)와 조회 간격(2초)이 이미 지났다
+  fake.reply('/api/dostk/ordr', ok({ ord_no: '0000123' }));
+  const started = Date.now();
+  const r = await post('/api/orders/buy', market({ waitSec: 45 }));
+  const took = Date.now() - started;
+  assert.equal(r.status, 200);
+  assert.ok(took < 450 + 250, `answered at once after the order, took ${took}ms`);
+  assert.equal(r.body.outcome, 'accepted');
+  assert.equal(r.body.orderNo, '0000123');
+  assert.equal(r.body.fill.status, 'unknown', 'not an error: the order is accepted, the fill is just not checked');
+  assert.equal(r.body.fill.source, 'poll');
+  assert.equal(typeof r.body.fill.error, 'string');
+  assert.equal(ordrCalls().length, 1);
+  assert.deepEqual(apiIds(), ['kt10000'], 'no look past the bound');
+  assertClosed(server);
+});
+
+test('a slow last look is cut at the budget plus one poll interval', async () => {
+  const { server, fake, hooks, post, ordrCalls } = setup({ budgetMs: 100, pollMs: 20 });
+  fake.reply('/api/dostk/ordr', ok({ ord_no: '0000123' }));
+  hooks.lookupDelayMs = 300; // 조회 한 번(ka10075+ka10076)이 600ms
+  const started = Date.now();
+  const r = await post('/api/orders/buy', market({ waitSec: 45 }));
+  const took = Date.now() - started;
+  assert.ok(took < 100 + 20 + 330, `took ${took}ms`); // 끊지 않으면 조회 한 번에 600ms
+  assert.equal(r.status, 200);
+  assert.equal(r.body.fill.status, 'unknown');
+  assert.equal(r.body.fill.source, 'poll');
+  assert.equal(ordrCalls().length, 1);
   assertClosed(server);
 });
 

@@ -9,8 +9,9 @@ import { Store, type Permission } from '../src/store.ts';
 import { KiwoomClient } from '../src/kiwoom/client.ts';
 import { OrderLog, type OrderEntry } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
+import { keyFingerprint } from '../src/auth.ts';
 import { adminPage } from '../src/pages.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
 
 function setup(permissions: Permission[] = ['balance', 'buy', 'sell'], clock = { now: Date.UTC(2026, 11, 10, 9, 0) }) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-rsrv-'));
@@ -24,6 +25,8 @@ function setup(permissions: Permission[] = ['balance', 'buy', 'sell'], clock = {
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') }); // 키가 이미 묶인 사용자 (처음 묶기는 binding.test.ts)
   const headers = { authorization: `Bearer ${token}.APPKEY-1.SECRET-1` };
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
@@ -282,7 +285,7 @@ test('reserve-cancel checks its input and needs buy or sell', async () => {
 // ── 관리 화면 기록 ─────────────────────────────────────
 
 test('the admin order table labels reservations and still shows old entries', () => {
-  const base = { at: '2026-12-10T09:00:00.000Z', userId: 'u', userName: '홍길동', mode: 'mock' as const, message: '' };
+  const base = { at: '2026-12-10T09:00:00.000Z', userId: 'u', userName: '홍길동', email: null, mode: 'mock' as const, message: '' };
   const entries: OrderEntry[] = [
     { ...base, side: 'reserve-buy', code: '005930', qty: 1, type: 'limit', price: 299000, outcome: 'accepted', orderNo: '0000010', registeredDate: '20261211' },
     { ...base, side: 'reserve-sell', code: '005930', qty: 2, type: 'market', price: null, outcome: 'unknown', orderNo: null },

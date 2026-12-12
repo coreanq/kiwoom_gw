@@ -123,6 +123,17 @@ def _credential():
     return value
 
 
+_notice_shown = False
+
+
+def _show_notice(body):
+    """서버가 notice (책임 고지 변경 안내)를 실어 보내면 stderr 로 그대로 한 번만 보여 준다"""
+    global _notice_shown
+    if not _notice_shown and isinstance(body, dict) and isinstance(body.get("notice"), str) and body["notice"]:
+        _notice_shown = True
+        sys.stderr.write("%s\n" % body["notice"])
+
+
 def _call(method, path, body=None):
     headers = {
         "Authorization": "Bearer " + _credential(),
@@ -136,13 +147,16 @@ def _call(method, path, body=None):
     req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
-            return json.loads(res.read().decode("utf-8"))
+            parsed = json.loads(res.read().decode("utf-8"))
+            _show_notice(parsed)
+            return parsed
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", "replace")
         try:
             parsed = json.loads(raw)
         except ValueError:
             parsed = {"error": "HTTP %d: %s" % (e.code, raw[:200])}
+        _show_notice(parsed)
         raise GatewayError(e.code, parsed)
     except (urllib.error.URLError, OSError) as e:
         raise GatewayError(0, {"error": "중계 서버에 접속하지 못했습니다: %s" % e})
@@ -617,6 +631,9 @@ def main(argv):
     except GatewayError as e:
         _print(e.body)
         _warn_if_unknown(e.body, cmd)
+        if e.status in (403, 503):
+            # 권한·동의·정지·다른 사용자에게 등록된 키(403) 등: 서버가 준 안내를 그대로 보여 준다
+            sys.stderr.write("%s\n" % e)
         if e.status == 0 and "--confirm" in opts:
             # 보낸 뒤 응답만 못 받았을 수 있다
             sys.stderr.write("주의: 중계 서버 응답을 받지 못해 접수됐는지 모릅니다. 다시 보내지 마세요. %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
