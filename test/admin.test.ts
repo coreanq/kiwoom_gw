@@ -194,7 +194,7 @@ test('POST with the Kiwoom keys reveals one combined key once; it works as the B
 
   const r = await redeem(code);
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(r.headers.get('cache-control'), 'no-store, no-transform');
   assert.equal(r.headers.get('referrer-policy'), 'same-origin');
   const html = await r.text();
   const combined = /kgw_[A-Za-z0-9_-]{40,}\.APPKEY-1\.SECRET-1/.exec(html)?.[0];

@@ -27,7 +27,9 @@ const SUSPENDED = `사용이 정지된 계정입니다. 운영자에게 문의�
 const KEY_TAKEN = '이 키움 키는 이미 다른 사용자에게 등록되어 있습니다. 본인 키가 맞다면 운영자에게 문의하세요.';
 const UNPIN = '운영자에게 키 묶음 해제를 요청하세요';
 const KIWOOM_DOWN = '키움이 지금 답하지 않습니다. 잠시 뒤 다시 시도하세요.';
-const KEY_REFUSED = '키움에서 이 키를 확인하지 못했습니다. 앱 키와 시크릿 키를 그대로 넣었는지, 키움 앱의 허용 IP 에 이 서버 IP 를 넣었는지 확인하세요.';
+const KEY_REFUSED = '키움에서 이 키를 확인하지 못했습니다. 앱 키와 시크릿 키 칸을 서로 바꿔 넣지 않았는지, 두 값을 빠짐없이 그대로 넣었는지, 키움 앱의 허용 IP 에 이 서버 IP 를 넣었는지 확인하세요.';
+const SWAP_HINT = '키움 포털의 App Key 는 위 칸, Secret Key 는 아래 칸에 넣습니다. 두 칸이 바뀌면 키움이 거절합니다.';
+const PINNED_SWAP = '앱 키와 시크릿 키 칸을 서로 바꿔 넣지 않았는지 확인하세요.';
 const GONE = '만료됐거나 이미 사용된 링크입니다';
 /** 접속 토큰.앱 키.시크릿 키 (테스트 키에는 영문·숫자·- 만 쓴다) */
 const COMBINED = /kgw_[A-Za-z0-9_-]{40,}\.[A-Za-z0-9-]+\.[A-Za-z0-9-]+/;
@@ -139,9 +141,13 @@ test('GET never changes state', async () => {
       assert.equal(r.status, 200, `${kind} ${path}`);
       const csp = r.headers.get('content-security-policy') ?? '';
       assert.ok(csp.includes("default-src 'none'") && !csp.includes('challenges.cloudflare.com'), `${kind}: strict CSP, no Turnstile`);
-      assert.equal(r.headers.get('cache-control'), 'no-store', kind);
+      assert.equal(r.headers.get('cache-control'), 'no-store, no-transform', kind);
       const html = await r.text();
       assert.ok(html.includes('<form method="post">'), `${kind}: a button that POSTs`);
+      if (kind === 'invite' || kind === 'reissue') {
+        assert.ok(html.includes('키움 앱 키 (App Key)') && html.includes('키움 시크릿 키 (Secret Key)'), `${kind}: labels name the portal fields`);
+        assert.ok(html.includes(SWAP_HINT), `${kind}: warns about swapped fields`);
+      }
       assert.ok(!html.includes(raw), `${kind}: the page does not repeat the token`);
       assert.ok(!/kgw_[A-Za-z0-9_-]{20,}/.test(html), `${kind}: no access token on GET`);
     }
@@ -346,6 +352,7 @@ test('(c) a pinned user submitting someone else\'s key gets the pinned-key reaso
   assert.equal(r.status, 400);
   const html = await r.text();
   assert.ok(html.includes(UNPIN), 'the pinned-key reason');
+  assert.ok(html.includes(PINNED_SWAP), 'the pinned-key reason mentions swapped fields first');
   assert.ok(!html.includes(KEY_TAKEN) && !html.includes('등록되어 있습니다'), 'says nothing about other users');
   assert.equal(s.fake.tokenCalls().length, 0, 'refused before asking Kiwoom');
   assert.equal(s.store.peekLink(raw)?.kind, 'reissue', 'the link was not used');
@@ -452,7 +459,7 @@ test('reissue success invalidates the old token', async () => {
   const raw = userLink(s.store, 'reissue', user);
   const r = await s.post(`/l/${raw}`, keysForm('KEY-A'));
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(r.headers.get('cache-control'), 'no-store, no-transform');
   const combined = COMBINED.exec(await r.text())?.[0];
   assert.ok(combined?.endsWith('.KEY-A.SECRET-KEY-A'));
   assert.equal(s.store.findUserByToken(token!), undefined, 'old token gone');

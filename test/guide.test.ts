@@ -304,3 +304,10 @@ test('the docs carry placeholders only: no real address, domain or IP', () => {
   }
   assert.match(repoFile('docs/deploy.md'), /support@<도메인>/);
 });
+
+test('step 5 warns that swapping the app key and secret fields makes Kiwoom refuse, and the link stays usable', () => {
+  const step5 = text.split('### 5단계.')[1].split('\n### ')[0];
+  assert.ok(step5.includes('앱 키와 시크릿 키 칸을 서로 바꿔 넣으면'), 'names the swap');
+  assert.ok(step5.includes('키움에서 이 키를 확인하지 못했습니다'), 'quotes what the page shows');
+  assert.ok(step5.includes('링크는 그대로 남아'), 'the link can be used again');
+});

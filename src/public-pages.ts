@@ -177,10 +177,11 @@ export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode'
 ${caution ? `<p class="caution">${esc(caution)}</p>` : ''}
 ${errorBlock(error)}
 <form method="post">
-<label for="appKey">키움 앱 키</label>
+<label for="appKey">키움 앱 키 (App Key)</label>
 <input type="text" name="appKey" id="appKey" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
-<label for="secretKey">키움 시크릿 키</label>
+<label for="secretKey">키움 시크릿 키 (Secret Key)</label>
 <input type="text" name="secretKey" id="secretKey" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
+<p class="note">키움 포털의 App Key 는 위 칸, Secret Key 는 아래 칸에 넣습니다. 두 칸이 바뀌면 키움이 거절합니다.</p>
 ${consentFields(values)}
 <button>통합 키 만들기</button>
 <p class="note">키는 키움에서 확인하고 통합 키를 만드는 데만 쓰며, 서버에 저장하지 않습니다.</p>

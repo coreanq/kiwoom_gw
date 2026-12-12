@@ -84,7 +84,8 @@ type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string; ke
 
 /** 관리·초대 HTML 응답 공통 헤더 */
 const PAGE_HEADERS: Record<string, string> = {
-  'cache-control': 'no-store',
+  // no-transform: Cloudflare 의 메일 주소 가리기가 HTML 을 고치지 않게 한다 (CSP 가 그 해독 스크립트를 막아 주소가 가려진 채로 보였다)
+  'cache-control': 'no-store, no-transform',
   // same-origin: 다른 사이트로는 주소(초대 링크 등)를 보내지 않는다. no-referrer 로 하면 브라우저가
   // POST 의 Origin 을 "null" 로 보내서, 관리 화면 자기 폼까지 아래 Origin 검사에 막힌다.
   'referrer-policy': 'same-origin',
