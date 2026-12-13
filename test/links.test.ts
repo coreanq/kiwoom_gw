@@ -177,7 +177,12 @@ test('key-entry pages for a user with no consent on record show every notice ite
     assert.match(html, /<input type="text" name="appKey"[^>]*autocomplete="off"[^>]*required/, kind);
     assert.match(html, /<input type="text" name="secretKey"[^>]*autocomplete="off"[^>]*required/, kind);
     assert.ok(html.includes(SERVER_IP), `${kind}: the server IP for the Kiwoom portal`);
-    assert.ok(html.includes('키는 키움에서 확인하고 통합 키를 만드는 데만 쓰며, 서버에 저장하지 않습니다.'), `${kind}: says the key goes to Kiwoom for the check`);
+    // 저장하는 것(앱 키 지문)을 버튼 위 경고 칸에서 분명히 밝힌다
+    const disclosure = html.indexOf('<p class="caution"><b>서버에 저장하는 것: 앱 키의 지문(SHA-256 해시) 하나.</b>');
+    assert.ok(disclosure > 0 && disclosure < html.indexOf('<button>'), `${kind}: the fingerprint disclosure sits above the button`);
+    assert.ok(html.includes('시크릿 키는 지문에 들어가지 않고'), `${kind}: the secret key is not part of it`);
+    assert.ok(html.includes('AI 에이전트가 처음 연결할 때 저장합니다'), `${kind}: says when it is stored`);
+    assert.ok(!html.includes('서버에 저장하지 않습니다.'), `${kind}: no blanket "not stored" claim`);
   }
 });
 

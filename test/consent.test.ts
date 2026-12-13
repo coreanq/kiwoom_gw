@@ -166,3 +166,14 @@ test('addNotice only rewrites JSON objects: text, arrays, empty and broken bodie
   assert.equal(await (await app.request('/broken')).text(), '{nope');
   assert.equal(await (await app.request('/null')).text(), 'null');
 });
+
+test('the notice and the privacy page say the app key fingerprint (SHA-256) is stored, in a new notice version', async () => {
+  const { NOTICE_ITEMS, PRIVACY_ITEMS } = await import('../src/notice.ts');
+  const transit = NOTICE_ITEMS.find((n) => n.id === 'transit')?.text ?? '';
+  assert.match(transit, /키 원문은 저장하지 않지만, 앱 키의 지문\(SHA-256 해시\)은 저장하고/);
+  assert.ok(!transit.includes('키는 저장하지 않지만'));
+  const collected = PRIVACY_ITEMS.find((p) => p.title === '수집하는 정보')?.text ?? '';
+  assert.match(collected, /키움 앱 키의 지문\(SHA-256 해시/);
+  assert.equal(NOTICE_VERSION, '2026-12-13');
+  assert.equal(NOTICE_CHANGED_AT, Date.parse('2026-12-13T00:00:00+09:00'));
+});

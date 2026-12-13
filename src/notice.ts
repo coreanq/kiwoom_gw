@@ -3,10 +3,10 @@
  * 고지를 바꾸면 NOTICE_VERSION 을 올린다 (사용자에게 저장된 동의 버전과 비교).
  */
 
-export const NOTICE_VERSION = '2026-12-11';
+export const NOTICE_VERSION = '2026-12-13';
 
 /** 이 NOTICE_VERSION 이 효력을 갖기 시작한 때. 버전을 올릴 때 함께 바꾼다 (14일 유예는 여기서부터 센다) */
-export const NOTICE_CHANGED_AT = Date.parse('2026-12-11T00:00:00+09:00');
+export const NOTICE_CHANGED_AT = Date.parse('2026-12-13T00:00:00+09:00');
 
 /** 신청·키 입력 화면에서 항목마다 체크받는 책임 고지 (폼 이름은 notice_<id>) */
 export const NOTICE_ITEMS: { id: string; text: string }[] = [
@@ -17,7 +17,7 @@ export const NOTICE_ITEMS: { id: string; text: string }[] = [
   },
   {
     id: 'transit',
-    text: '요청마다 키움 앱 키와 시크릿 키가 이 서버와 Cloudflare 를 거쳐 키움으로 갑니다. 키는 저장하지 않지만, 키움 접근 토큰은 만료될 때까지 서버 메모리에 둡니다.',
+    text: '요청마다 키움 앱 키와 시크릿 키가 이 서버와 Cloudflare 를 거쳐 키움으로 갑니다. 키 원문은 저장하지 않지만, 앱 키의 지문(SHA-256 해시)은 저장하고(같은 키를 다른 사용자가 쓰지 못하게 하고 등록한 키와 다른 키를 막는 데 씀, 시크릿 키는 들어가지 않음), 키움 접근 토큰은 만료될 때까지 서버 메모리에 둡니다.',
   },
   { id: 'liability', text: '이 서버를 쓰다 생긴 모든 손실과 오류는 본인 책임입니다. 이 서버는 투자 조언을 하지 않습니다.' },
   { id: 'change', text: '이 서버는 예고 없이 바뀌거나 중단될 수 있고, 사용이 정지될 수 있습니다.' },
@@ -32,7 +32,7 @@ export const PRIVACY_CONSENT_TEXT = '개인정보 수집·이용과 국외 이�
 export const PRIVACY_ITEMS: { title: string; text: string }[] = [
   {
     title: '수집하는 정보',
-    text: '메일 주소, 이름, 희망 모드·기능, 신청 사유, 동의 기록(고지 버전·시각), 최근 사용 시각, 주문 기록, 접속 IP(신청 횟수 제한에만 쓰고 메모리에서 하루만 둠), Turnstile(자동 입력 방지)이 보는 기기 신호.',
+    text: '메일 주소, 이름, 희망 모드·기능, 신청 사유, 동의 기록(고지 버전·시각), 키움 앱 키의 지문(SHA-256 해시, 키 원문과 시크릿 키는 저장하지 않음), 최근 사용 시각, 주문 기록, 접속 IP(신청 횟수 제한에만 쓰고 메모리에서 하루만 둠), Turnstile(자동 입력 방지)이 보는 기기 신호.',
   },
   {
     title: '처리 위탁·국외 이전',

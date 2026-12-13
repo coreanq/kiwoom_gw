@@ -379,3 +379,10 @@ test('README: Muse and Grok Bot both work, any agent with a secure store may be 
   assert.match(s, /피클[^\n]*권장하지 않습니다/);
   assert.match(readme, /키움증권[^\n]*Meta[^\n]*xAI[^\n]*관계가 없는/);
 });
+
+test('README says the app key fingerprint (SHA-256) is stored, not that nothing is stored', () => {
+  const readme = repoFile('README.md');
+  assert.match(readme, /앱 키의 지문\(SHA-256 해시\)/);
+  assert.ok(!readme.includes('중계 서버는 키를 저장하지 않습니다.'));
+  assert.ok(!readme.includes('중계 서버는 키움 키를 저장하지 않습니다.'));
+});

@@ -166,6 +166,9 @@ const KEY_CAUTIONS: Record<KeyLinkKind, string> = {
   reissue: '새 통합 키를 만들면 지금 쓰는 통합 키는 더 쓸 수 없습니다.',
 };
 
+/** 키 입력 화면에서 서버가 저장하는 것(앱 키 지문)을 밝힌다. 지문은 여기서 비교만 하고, 저장은 /api 첫 사용 때(binding.ts) */
+const KEY_STORAGE = '<p class="caution"><b>서버에 저장하는 것: 앱 키의 지문(SHA-256 해시) 하나.</b> 같은 앱 키는 언제나 같은 지문이 되므로, 이 지문으로 다른 사용자가 같은 키를 등록하지 못하게 하고 이 계정에 다른 키가 들어오면 막습니다. 지문은 키를 넣을 때 비교하고, AI 에이전트가 처음 연결할 때 저장합니다. 시크릿 키는 지문에 들어가지 않고, 지문만으로는 키움을 호출할 수 없습니다. 앱 키와 시크릿 키 원문은 키움 확인과 통합 키를 만드는 데만 쓰고 저장하지 않습니다.</p>';
+
 /** 신청 때 받은 동의가 그대로 적용된다는 안내 (체크 박스 대신) */
 const CONSENT_ON_FILE = '<p class="note">신청할 때 동의한 책임 고지와 개인정보 안내가 그대로 적용됩니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 안내 보기</a></p>';
 
@@ -186,8 +189,8 @@ ${errorBlock(error)}
 <input type="text" name="secretKey" id="secretKey" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>
 <p class="note">키움 포털의 App Key 는 위 칸, Secret Key 는 아래 칸에 넣습니다. 두 칸이 바뀌면 키움이 거절합니다.</p>
 ${consentIsCurrent(user.consent) ? CONSENT_ON_FILE : consentFields(values)}
+${KEY_STORAGE}
 <button>통합 키 만들기</button>
-<p class="note">키는 키움에서 확인하고 통합 키를 만드는 데만 쓰며, 서버에 저장하지 않습니다.</p>
 </form>
 <p class="note">이 링크는 AI 에이전트에게 주지 말고 직접 여세요. 통합 키를 만들기 전까지는 링크를 다시 열 수 있습니다.</p>
 
