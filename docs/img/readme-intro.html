@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!--
+  README 맨 위 소개 이미지의 원본 (docs/img/readme-intro.png, 1280x640, 소셜 미리보기에도 맞는 2:1).
+  다시 만들기 (Windows, 이 폴더에서):
+    "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1280,640 --screenshot=readme-intro.png readme-intro.html
+  글꼴은 이 PC 에 설치된 Pretendard 와 Noto Serif KR 을 씁니다. 예시 화면이며 숫자는 지어낸 값입니다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>kiwoom_gw 소개</title>
+<style>
+@font-face { font-family: 'Pretendard'; font-weight: 400; src: url('file:///C:/Windows/Fonts/Pretendard-Regular.ttf'); }
+@font-face { font-family: 'Pretendard'; font-weight: 500; src: url('file:///C:/Windows/Fonts/Pretendard-Medium.ttf'); }
+@font-face { font-family: 'Pretendard'; font-weight: 600; src: url('file:///C:/Windows/Fonts/Pretendard-SemiBold.ttf'); }
+@font-face { font-family: 'Noto Serif KR'; font-weight: 200 900; src: url('file:///C:/Windows/Fonts/NotoSerifKR-VF.ttf'); }
+
+:root {
+  --steel: #dce2e9;   /* HTS 창 같은 회청색 바탕 */
+  --paper: #ffffff;
+  --ink: #1a2433;
+  --muted: #5e6b7c;
+  --bubble: #eef2f6;
+  --up: #d7263d;      /* 한국 관례: 매수·상승은 빨강 */
+  --rule: #c3ccd6;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; height: 640px; overflow: hidden; }
+body {
+  display: grid; grid-template-columns: 540px 740px;
+  font-family: 'Pretendard', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  color: var(--ink); font-feature-settings: 'tnum'; word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── 왼쪽: 한 문장으로 무엇인지 ── */
+.intro {
+  background: var(--steel);
+  padding: 52px 48px 44px 64px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.mark { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.mark span { display: block; margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+h1 { font-size: 96px; font-weight: 600; line-height: 1.04; letter-spacing: -0.045em; }
+.lead { margin-top: 26px; font-size: 22px; line-height: 1.55; font-weight: 500; max-width: 400px; letter-spacing: -0.01em; }
+.foot { font-size: 15.5px; line-height: 1.6; color: var(--muted); font-weight: 500; }
+.foot small { display: block; margin-top: 10px; font-size: 13px; color: #7b8796; }
+
+/* ── 오른쪽: 대화 예시 ── */
+.chat {
+  background: var(--paper);
+  padding: 30px 56px 30px 52px;
+  display: flex; flex-direction: column; justify-content: center; gap: 11px;
+}
+.me, .ai { font-size: 18px; line-height: 1.5; letter-spacing: -0.01em; }
+.me {
+  align-self: flex-end; background: var(--ink); color: #fff;
+  padding: 10px 17px; border-radius: 18px 18px 4px 18px; font-weight: 500;
+}
+.ai {
+  align-self: flex-start; background: var(--bubble);
+  padding: 10px 17px; border-radius: 18px 18px 18px 4px; max-width: 540px;
+}
+.up { color: var(--up); font-weight: 600; }
+
+/* 주문 미리보기: 말풍선이 아니라 HTS 주문표처럼 */
+.ticket {
+  align-self: flex-start; width: 420px; background: var(--paper);
+  border: 1.5px solid var(--ink); border-radius: 3px; overflow: hidden;
+}
+.ticket header {
+  display: flex; justify-content: space-between; align-items: baseline;
+  background: var(--up); color: #fff; padding: 8px 16px; font-size: 17px; font-weight: 600;
+}
+.ticket header span { font-size: 14px; font-weight: 500; opacity: .92; }
+.ticket dl { display: grid; grid-template-columns: 64px 1fr; padding: 2px 16px; }
+.ticket dt, .ticket dd { padding: 6px 0; border-bottom: 1px dashed var(--rule); font-size: 17px; }
+.ticket dt { color: var(--muted); font-size: 15px; font-weight: 500; padding-top: 7.5px; }
+.ticket dd { font-weight: 500; }
+.ticket dd b { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: 15px; }
+.ticket dt:nth-last-of-type(1), .ticket dd:nth-last-of-type(1) { border-bottom: 0; }
+.ticket footer { border-top: 1.5px solid var(--ink); padding: 9px 16px; font-size: 16px; font-weight: 500; }
+.ticket footer span { color: var(--muted); font-weight: 400; }
+
+/* 체결 도장: 이 화면에서 단 하나의 장식 */
+.done { position: relative; padding-right: 22px; }
+.seal {
+  position: absolute; right: -104px; top: 50%; width: 86px; height: 86px; margin-top: -43px;
+  border: 3px solid var(--up); border-radius: 50%;
+  display: grid; place-items: center;
+  color: var(--up); font-family: 'Noto Serif KR', serif; font-weight: 800; font-size: 25px; letter-spacing: 0.04em;
+  transform: rotate(-14deg); opacity: .9;
+}
+.seal::before {
+  content: ''; position: absolute; inset: 5px; border: 1.2px solid var(--up); border-radius: 50%;
+}
+</style>
+</head>
+<body>
+<section class="intro">
+  <p class="mark">kiwoom_gw<span>키움증권 REST API 중계 서버</span></p>
+  <div>
+    <h1>말로 하는<br>키움 주문</h1>
+    <p class="lead">AI 에이전트에게 말하면<br>주문 미리보기를 보여 주고,<br>내가 승인해야 주문이 나갑니다.</p>
+  </div>
+  <p class="foot">Muse, Grok Bot 처럼 보안 저장소가 있는 AI 에이전트에서 씁니다.<br>키움 키는 채팅에 넣지 않습니다.<small>예시 화면 (모의투자)</small></p>
+</section>
+
+<section class="chat">
+  <p class="me">삼성전자 지금 얼마야?</p>
+  <p class="ai">삼성전자 75,300원, 전일 대비 <span class="up">▲900 (+1.21%)</span></p>
+  <p class="me">10주 시장가로 사 줘</p>
+  <div class="ticket">
+    <header>매수 주문 미리보기<span>모의투자</span></header>
+    <dl>
+      <dt>종목</dt><dd>삼성전자<b>005930</b></dd>
+      <dt>수량</dt><dd>10주</dd>
+      <dt>가격</dt><dd>시장가</dd>
+      <dt>계좌</dt><dd>1234567890</dd>
+    </dl>
+    <footer>이대로 주문할까요? <span>아직 주문하지 않았습니다.</span></footer>
+  </div>
+  <p class="me">응</p>
+  <p class="ai done">주문번호 0000123 접수.<br>10주 모두 75,300원에 체결됐습니다.<span class="seal">체결</span></p>
+</section>
+</body>
+</html>
