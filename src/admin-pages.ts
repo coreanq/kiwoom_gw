@@ -173,7 +173,7 @@ export function linkCreatedPage(user: User, kind: keyof typeof LINK_PAGES, link:
     `<h1>${esc(user.name)}님 ${p.title}</h1>
 <p class="token">${esc(link)}</p>
 <p>이 링크를 ${esc(user.name)}님에게 보내 주세요. ${esc(validity)} 안에 한 번 쓸 수 있습니다. ${p.what}</p>
-<p>링크는 Muse 에게 주지 말고 직접 열라고 전해 주세요.</p>
+<p>링크는 AI 에이전트에게 주지 말고 직접 열라고 전해 주세요.</p>
 <p class="muted">이 화면을 벗어나면 링크를 다시 볼 수 없습니다. 잃어버리면 새로 만드세요. 새로 만들면 이전 링크는 더 쓸 수 없습니다.</p>
 <p><a href="/admin">관리 화면으로</a></p>`,
   );

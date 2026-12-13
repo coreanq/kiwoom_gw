@@ -156,7 +156,7 @@ test('the guide explains waiting for the fill: --wait, fill.source, rejected, ne
 
 const repoFile = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('Muse asks "메일로 받은 링크가 있나요?" before it opens the secure input for the combined key', () => {
+test('the agent asks "메일로 받은 링크가 있나요?" before it opens the secure input for the combined key', () => {
   const question = '메일로 받은 링크가 있나요?';
   assert.ok(rules.includes(question), 'the rules carry the question');
   const first = rules.split('\n- ')[1];
@@ -167,7 +167,7 @@ test('Muse asks "메일로 받은 링크가 있나요?" before it opens the secu
   assert.match(first, /\/recover/, 'lost key or link: /recover');
 });
 
-test('Muse never fills /apply, never opens or posts mail links, never asks for a pasted link; the user opens them', () => {
+test('the agent never fills /apply, never opens or posts mail links, never asks for a pasted link; the user opens them', () => {
   assert.match(rules, /\/apply[^\n]*(채우|제출)[^\n]*(마세요|않)/, 'never fills the application form');
   assert.match(rules, /\/recover[^\n]*(메일 주소|이메일)[^\n]*(직접|본인)/, 'the user types the email on /recover themselves');
   const link = rules.split('\n- ').find((r) => r.includes('/invite/') && r.includes('/l/'));
@@ -246,7 +246,7 @@ test('docs/deploy.md: the first deploy, then the users.json wipe, then the opera
   const deployAt = s7.indexOf('bash ~/cloudshell-deploy.sh');
   const wipe = "bash ~/kiwoom_vm.sh '. ~/.nvm/nvm.sh; pm2 stop kiwoom-gw && rm -f ~/kiwoom-gw/data/users.json && pm2 restart kiwoom-gw'";
   const wipeAt = s7.indexOf(wipe);
-  const recreateAt = s7.search(/사용자 추가 → 초대 링크 만들기 → [^\n]*키움 키를 넣고 고지에 동의 → [^\n]*통합 키를 Muse 에/);
+  const recreateAt = s7.search(/사용자 추가 → 초대 링크 만들기 → [^\n]*키움 키를 넣고 고지에 동의 → [^\n]*통합 키를 AI 에이전트/);
   assert.ok(deployAt >= 0 && wipeAt >= 0 && recreateAt >= 0, 'deploy, wipe and re-create are all there');
   assert.ok(deployAt < wipeAt && wipeAt < recreateAt, 'deploy first (users.json still there), then stop-delete-restart in one command, then re-create the operator');
   assert.match(s7, /\*\*데이터를 반드시 백업\*\*/, 'the backup is required');
@@ -327,4 +327,55 @@ test('step 1 is the application: the user applies at /apply, confirms the mail, 
   assert.ok(setup.includes('### 2단계. 키움증권 계좌와 키움 ID'), 'the Kiwoom account is step 2');
   assert.ok(setup.includes('신청서에서 고른 모드'), 'the key matches the mode chosen on the form');
   assert.ok(!/5단계의 초대 화면|2단계의 키|3단계의 IP|5단계를 다시|5단계부터/.test(setup), 'no stale step references');
+});
+
+// ── 쓸 수 있는 AI 에이전트 (2026-12-13) ─────────────────────
+
+test('the guide lists the agents to use: Muse and Grok Bot, any other agent that meets the same bar, and Pickle as not recommended', () => {
+  const s = text.split('## 쓸 수 있는 AI 에이전트')[1].split('\n## ')[0];
+  assert.match(s, /채팅이 아닌 가려진 입력 화면/, 'bar 1: a masked input outside the chat');
+  assert.match(s, /AI 모델에게 보여 주지 않/, 'bar 2: the model never sees the value');
+  assert.match(s, /환경 변수 KIWOOM_GW_CREDENTIAL 로 넘길 수/, 'bar 3: the value reaches kiwoom_gw.py as the env var');
+  const item = (name: string) => s.split('\n- ').find((l) => l.startsWith(name)) ?? '';
+  assert.match(item('Muse'), /kiwoom-gw/);
+  assert.match(item('Muse'), /gw\.test 전용/);
+  assert.match(item('Grok Bot'), /secure secret card/);
+  assert.match(item('Grok Bot'), /KIWOOM_GW_CREDENTIAL/);
+  assert.match(item('Grok Bot'), /모든 Bot/, 'warns that every Bot on the account shares the secret');
+  assert.match(item('Grok Bot'), /제3자 문서[^\n]*xAI 문서에는[^\n]*나와 있지 않/, 'the env var export is marked as unconfirmed');
+  assert.match(item('Grok Bot'), /새 대화/, 'a chat started before saving may not see the secret');
+  assert.match(item('피클'), /도움말에 나와 있지 않습니다/, 'absence is stated as what the help pages show');
+  assert.match(item('그 밖의'), /같은 방식으로 쓸 수 있습니다/);
+  assert.match(item('피클'), /권장하지 않습니다/);
+  assert.match(item('피클'), /2026-12-13 공개 도움말 기준/, 'dated, not a permanent fact');
+  assert.match(item('피클'), /채팅에 키를 넣어야/);
+  assert.ok(text.indexOf('## 쓸 수 있는 AI 에이전트') < text.indexOf('## AI 가 지킬 것'), 'before the rules');
+});
+
+test('an agent without a secure input stops instead of taking the key in chat, and never prints the credential', () => {
+  const stop = rules.split('\n- ').find((r) => r.includes('보안 저장소 입력 화면이 없'));
+  assert.ok(stop, 'a rule for agents without a secure input');
+  assert.match(stop, /진행하지 마세요/);
+  assert.match(stop, /채팅으로 받지 마세요/);
+  assert.match(rules, /KIWOOM_GW_CREDENTIAL[^\n]*출력하지 마세요[^\n]*echo/, 'never print the env var');
+  const s7 = text.split('### 7단계')[1].split('\n### ')[0];
+  assert.match(s7, /저장한 직후[^\n]*종료 코드 2[^\n]*\n[^\n]*다시 띄우지 말고[^\n]*새 대화/, 'right after saving, exit 2 means a new chat, not the input again (the link is spent)');
+});
+
+test('the title, the human section and the setup steps speak of the AI agent, not only Muse', () => {
+  assert.match(text.split('\n')[0], /AI 에이전트/);
+  const human = text.split('## 사람이 보고 있다면')[1].split('\n## ')[0];
+  assert.match(human, /Muse, Grok Bot/);
+  assert.doesNotMatch(text.split('## 1. 처음 준비')[1].split('\n## ')[0], /Muse 에게|Muse 채팅|Muse 로 쓸|Muse 에 열려/);
+});
+
+test('README: Muse and Grok Bot both work, any agent with a secure store may be used, Pickle is not recommended', () => {
+  const readme = repoFile('README.md');
+  assert.match(readme.split('\n')[0], /Muse[^\n]*Grok Bot/);
+  const s = readme.split('### 쓸 수 있는 AI 에이전트')[1].split('\n### ')[0];
+  assert.match(s, /Muse/);
+  assert.match(s, /Grok Bot/);
+  assert.match(s, /KIWOOM_GW_CREDENTIAL/);
+  assert.match(s, /피클[^\n]*권장하지 않습니다/);
+  assert.match(readme, /키움증권[^\n]*Meta[^\n]*xAI[^\n]*관계가 없는/);
 });

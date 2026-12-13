@@ -1,16 +1,17 @@
 /**
- * /kiwoom_gw.py: 에이전트(Muse)가 그대로 내려받아 쓰는 파이썬 클라이언트.
+ * /kiwoom_gw.py: AI 에이전트(Muse, Grok Bot 등)가 그대로 내려받아 쓰는 파이썬 클라이언트.
  * 에이전트가 API 호출 코드를 직접 짜지 않게 한다. 표준 라이브러리만 쓰고, 비밀 정보는 없다.
  */
 
 export function clientScript(origin: string): string {
   return String.raw`#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""키움 중계 서버 클라이언트 (Muse 용). 이 파일은 고치지 말고 그대로 쓰세요.
+"""키움 중계 서버 클라이언트 (AI 에이전트용: Muse, Grok Bot 등). 이 파일은 고치지 말고 그대로 쓰세요.
 
 비밀 값은 환경 변수 KIWOOM_GW_CREDENTIAL 하나로만 받습니다.
   값: "<접속 토큰>.<키움 앱 키>.<키움 시크릿 키>" (점 두 개로 이어 붙인 한 값)
-  Muse 보안 저장소의 값을 이 변수로 넘기세요. 명령줄, 코드, 파일, 대화에 값을 적지 마세요.
+  에이전트 보안 저장소의 값을 이 변수로 넘기세요 (Muse 는 항목 kiwoom-gw, Grok Bot 은 이 이름의 비밀).
+  명령줄, 코드, 파일, 대화에 값을 적지 말고, 변수 값을 출력(echo, print, env)하지 마세요.
   이 스크립트는 그 값을 화면이나 파일에 쓰지 않습니다.
 
 명령 (결과는 JSON 으로 출력):
@@ -119,7 +120,7 @@ class GatewayError(Exception):
 def _credential():
     value = os.environ.get("KIWOOM_GW_CREDENTIAL", "").strip()
     if not value:
-        raise UsageError("환경 변수 KIWOOM_GW_CREDENTIAL 이 없습니다. Muse 보안 저장소의 통합 키(초대 화면에서 만든 접속토큰.앱키.시크릿 한 값)를 이 변수로 넘기세요.")
+        raise UsageError("환경 변수 KIWOOM_GW_CREDENTIAL 이 없습니다. 에이전트 보안 저장소의 통합 키(초대 화면에서 만든 접속토큰.앱키.시크릿 한 값)를 이 변수로 넘기세요.")
     return value
 
 

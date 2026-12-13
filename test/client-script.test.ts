@@ -41,6 +41,7 @@ test('the ready-made client is served at /kiwoom_gw.py with every function the a
     assert.match(py, new RegExp(`^def ${fn}\\(`, 'm'), `defines ${fn}()`);
   }
   assert.ok(py.includes('KIWOOM_GW_CREDENTIAL'), 'reads the one combined secret from the environment');
+  assert.ok(!py.includes('Muse 용') && !py.includes('Muse 보안 저장소'), 'not written for Muse alone');
   assert.ok(!/x-kiwoom/i.test(py), 'sends no separate Kiwoom headers');
   assert.ok(!py.includes('203.0.113.10'), 'does not carry the server IP');
 });

@@ -126,7 +126,7 @@ export function sentPage(): string {
 <h1>메일을 보냈습니다</h1>
 <p class="lead">메일의 링크를 여세요.</p>
 <p class="note">메일이 오지 않으면 스팸함을 확인하세요. 같은 주소로는 10분에 한 번, 하루 세 번까지만 보냅니다.</p>
-<p class="note">메일의 링크는 다른 사람이나 Muse 에게 주지 말고 직접 여세요.</p>
+<p class="note">메일의 링크는 다른 사람이나 AI 에이전트에게 주지 말고 직접 여세요.</p>
 </main>`,
     PUBLIC_CSS,
   );
@@ -157,7 +157,7 @@ ${checkbox('age', AGE_TEXT, v.age)}
 export type KeyLinkKind = 'invite' | 'reissue';
 
 const KEY_HEADINGS: Record<KeyLinkKind, string> = {
-  invite: 'Muse 에 넣을 통합 키를 만드세요',
+  invite: 'AI 에이전트에 넣을 통합 키를 만드세요',
   reissue: '새 통합 키를 만드세요',
 };
 
@@ -176,7 +176,7 @@ export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode'
     '키움 중계 서버 통합 키 만들기',
     `<main>
 <h1>${esc(user.name)}님, ${KEY_HEADINGS[kind]}</h1>
-<p class="lead">키움 REST API 에서 받은 <b>${MODE_LABELS[user.mode]}</b> 앱 키와 시크릿 키를 넣으면, 세 값을 이어 붙인 통합 키가 한 번만 나옵니다. 그 값을 Muse 에 열려 있는 통합 키 입력 화면에 붙여 넣으면 됩니다.</p>
+<p class="lead">키움 REST API 에서 받은 <b>${MODE_LABELS[user.mode]}</b> 앱 키와 시크릿 키를 넣으면, 세 값을 이어 붙인 통합 키가 한 번만 나옵니다. 그 값을 AI 에이전트(Muse, Grok Bot 등)에 열려 있는 통합 키 입력 화면에 붙여 넣으면 됩니다.</p>
 ${caution ? `<p class="caution">${esc(caution)}</p>` : ''}
 ${errorBlock(error)}
 <form method="post">
@@ -189,7 +189,7 @@ ${consentIsCurrent(user.consent) ? CONSENT_ON_FILE : consentFields(values)}
 <button>통합 키 만들기</button>
 <p class="note">키는 키움에서 확인하고 통합 키를 만드는 데만 쓰며, 서버에 저장하지 않습니다.</p>
 </form>
-<p class="note">이 링크는 Muse 에게 주지 말고 직접 여세요. 통합 키를 만들기 전까지는 링크를 다시 열 수 있습니다.</p>
+<p class="note">이 링크는 AI 에이전트에게 주지 말고 직접 여세요. 통합 키를 만들기 전까지는 링크를 다시 열 수 있습니다.</p>
 
 <h2>아직 키움 키가 없다면</h2>
 ${kiwoomSteps(user.mode, serverIp, '이 화면으로 돌아와 두 키를 넣습니다.')}

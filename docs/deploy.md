@@ -101,7 +101,7 @@ VM 폴더:
 1. Zero Trust 에서 Access 애플리케이션(Self-hosted)을 만듭니다.
    - 도메인 `kiwoom-gw.<도메인>`, 경로 `admin`
    - 정책: Allow, 포함 조건 = 운영자 이메일
-   - **루트 `/`, `/api`, `/l`, `/invite`, `/guide`, `/apply`, `/recover`, `/privacy` 는 Access 에 넣지 않습니다** (Muse 와 신청자·초대받은 사람이 로그인 없이 써야 함)
+   - **루트 `/`, `/api`, `/l`, `/invite`, `/guide`, `/apply`, `/recover`, `/privacy` 는 Access 에 넣지 않습니다** (AI 에이전트와 신청자·초대받은 사람이 로그인 없이 써야 함)
 2. VM 의 설정 파일에 값을 넣고 다시 시작합니다.
    ```bash
    bash ~/kiwoom_vm.sh
@@ -144,7 +144,7 @@ unset GW_TOKEN KIWOOM_APP_KEY KIWOOM_SECRET_KEY
    ```bash
    bash ~/kiwoom_vm.sh '. ~/.nvm/nvm.sh; pm2 stop kiwoom-gw && rm -f ~/kiwoom-gw/data/users.json && pm2 restart kiwoom-gw'
    ```
-5. 운영자 본인 계정을 다시 만듭니다: `/admin` 에서 사용자 추가 → 초대 링크 만들기 → 링크를 브라우저로 직접 열어 키움 키를 넣고 고지에 동의 → 나온 통합 키를 Muse 에 다시 넣습니다. 예전 통합 키는 더 쓸 수 없습니다.
+5. 운영자 본인 계정을 다시 만듭니다: `/admin` 에서 사용자 추가 → 초대 링크 만들기 → 링크를 브라우저로 직접 열어 키움 키를 넣고 고지에 동의 → 나온 통합 키를 AI 에이전트(Muse, Grok Bot 등)에 다시 넣습니다. 예전 통합 키는 더 쓸 수 없습니다.
 
 ## 8. 공개 신청 열기 (운영자 설정)
 공개 신청(`/apply`)은 아래 조건이 모두 갖춰지고 운영자가 스위치를 켠 뒤에만 열립니다. 순서대로 하세요.

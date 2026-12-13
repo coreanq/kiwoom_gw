@@ -268,11 +268,12 @@ test('the guide tells a human visitor how to get access, and the AI to start wit
   assert.match(text, /먼저 GET \/api\/me/);
 });
 
-test('the guide is written for Muse: secrets only in its secure storage for this host, never invite links', async () => {
+test('the guide is written for AI agents with a secure store (Muse, Grok Bot): secrets only there, never invite links', async () => {
   const { app } = setup();
   const text = await (await app.request('/')).text();
   assert.match(text, /Muse/);
-  assert.ok(!text.includes('피클'), 'no Pickle wording left');
+  assert.match(text, /Grok Bot/);
+  assert.ok(text.split('\n').filter((l) => l.includes('피클')).every((l) => /권장하지 않습니다/.test(l)), 'Pickle appears only as not recommended');
   assert.ok(text.includes('gw.test'), 'names the host the secrets belong to');
   assert.match(text, /보안 저장소/);
   assert.match(text, /\/invite\//, 'warns the AI away from invite links');
@@ -296,7 +297,7 @@ test('the guide follows the invite flow: the invite page makes the combined key,
   const { app } = setup();
   const text = await (await app.request('/')).text();
   assert.ok(!text.includes('접속 토큰 보기'), 'old button name gone');
-  assert.match(text, /5단계[^\n]*\n[\s\S]*보안 저장소 입력 화면[\s\S]*6단계/, 'step 5: Muse opens the secure input first and waits');
+  assert.match(text, /5단계[^\n]*\n[\s\S]*보안 저장소 입력 화면[\s\S]*6단계/, 'step 5: the agent opens the secure input first and waits');
   assert.match(text, /6단계[^\n]*\n[\s\S]*통합 키 만들기[\s\S]*그대로[\s\S]*열려 있는 입력 화면[\s\S]*7단계/,
     'step 6: the user makes the key on the invite page and pastes it as is into the waiting input');
   assert.match(text, /직접 이어 붙이게 하지/, 'the AI must not ask the user to join the values');
@@ -374,14 +375,14 @@ test('the guide has the AI call this server 중계 서버, never relay', async (
   assert.match(lines[0], /중계 서버[^\n]*라고/);
 });
 
-test('the combined key page tells the person to paste it into the input Muse already has open', async () => {
+test('the combined key page tells the person to paste it into the input the agent already has open', async () => {
   const { store, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const html = await (await redeem(store.createInvite(u.id))).text();
   assert.match(html, /열려 있는 통합 키 입력 화면/);
 });
 
-test('the guide and the invite page give the Muse connector and its secret the same fixed name', async () => {
+test('the guide and the invite page give the connector and its secret the same fixed name (Grok Bot: the env var name)', async () => {
   const { store, app, redeem } = setup();
   const guide = await (await app.request('/')).text();
   assert.match(guide, /커넥터 이름[^\n]*kiwoom-gw/, 'guide fixes the connector name');
@@ -389,6 +390,8 @@ test('the guide and the invite page give the Muse connector and its secret the s
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const reveal = await (await redeem(store.createInvite(u.id))).text();
   assert.match(reveal, /kiwoom-gw/, 'invite page uses the same name');
+  assert.match(guide, /보안 저장소 항목 이름[^\n]*kiwoom-gw[^\n]*KIWOOM_GW_CREDENTIAL/, 'guide: where the store takes an env var name, KIWOOM_GW_CREDENTIAL');
+  assert.match(reveal, /Grok Bot 은 <code>KIWOOM_GW_CREDENTIAL<\/code>/, 'invite page gives Grok Bot the env var name');
 });
 
 test('the 간편인증 QR screenshot is served and shown in the guide and on the invite page', async () => {
@@ -402,7 +405,7 @@ test('the 간편인증 QR screenshot is served and shown in the guide and on the
   assert.equal((await app.request('/img/other.png')).status, 404);
 
   const guide = await (await app.request('/')).text();
-  assert.ok(guide.includes(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide links the screenshot for Muse to show');
+  assert.ok(guide.includes(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide links the screenshot for the agent to show');
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const prompt = await (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
   assert.match(prompt, /<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/);
@@ -429,7 +432,7 @@ test('the 일반 모드 간편인증 screenshot is served and shown before the �
   assert.ok(pNormal < prompt.search(/<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/), 'invite page shows 일반 모드 first');
 });
 
-test('invite pages tell the person to set up Muse themselves', async () => {
+test('invite pages tell the person to set up their AI agent (Muse, Grok Bot) themselves', async () => {
   const { store, app, redeem } = setup();
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const code = store.createInvite(u.id);
@@ -437,8 +440,11 @@ test('invite pages tell the person to set up Muse themselves', async () => {
   const reveal = await (await redeem(code)).text();
   for (const html of [prompt, reveal]) {
     assert.match(html, /Muse/);
-    assert.ok(!html.includes('피클'), 'no Pickle wording left');
+    assert.match(html, /Grok Bot/);
+    assert.ok(!html.includes('피클'), 'no Pickle wording on the pages');
   }
   assert.match(reveal, /보안 저장소/);
+  assert.match(reveal, /보안 입력 화면이 없는 에이전트에는 넣지 마세요/, 'not into an agent without a secure input');
+  assert.match(reveal, /<a href="\/" target="_blank" rel="noopener">사용법<\/a>/, 'the guide opens in a new tab, the once-only key stays on screen');
   assert.match(reveal, /채팅/, 'says not to paste the values into the chat');
 });

@@ -163,7 +163,7 @@ test('approve makes an approved user with the chosen mode and permissions, delet
   assert.equal(m.subject, '[키움 중계 서버] 신청 승인');
   assert.match(m.text, /승인/);
   assert.ok(m.text.includes('7일'));
-  assert.match(m.text, /다른 사람이나 Muse 에게 주지 말고/);
+  assert.match(m.text, /다른 사람이나 AI 에이전트에게 주지 말고/);
   assert.ok(!m.text.includes('신청자') && !m.text.includes('테스트 사유'), 'no applicant text in the mail');
   const token = tokenIn(m)!;
   assert.equal(s.store.peekLink(token)?.kind, 'invite');

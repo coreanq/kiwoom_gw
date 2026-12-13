@@ -30,7 +30,7 @@ export function keyFingerprint(appKey: string): string {
 
 export function authenticate(store: Store, headers: Headers): { user: User; creds: KiwoomCreds } {
   // 비밀 값은 한 값으로만 받는다: Bearer <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>
-  // Muse 는 요청 하나에 비밀 값을 하나만 실을 수 있다. 접속 토큰에는 '.' 이 없다.
+  // Muse 처럼 요청 하나에 비밀 값을 하나만 싣는 에이전트도 쓸 수 있게 한 값이다. 접속 토큰에는 '.' 이 없다.
   const match = /^Bearer\s+(\S+)$/i.exec(headers.get('authorization') ?? '');
   if (!match) throw new AuthError(401, NO_TOKEN_MESSAGE);
   const [token, appKey, secretKey, ...rest] = match[1].split('.');

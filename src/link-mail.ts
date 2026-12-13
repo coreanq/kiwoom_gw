@@ -67,12 +67,12 @@ const LINK_MAILS = {
   },
   invite: {
     subject: `${SUBJECT} 초대 링크`, kind: 'invite', ttlMs: 7 * DAY_MS,
-    lines: ['승인된 신청의 초대 링크를 다시 보냅니다. 이전에 받은 초대 링크는 더 쓸 수 없습니다.', '아래 링크에서 키움 앱 키와 시크릿 키를 넣으면 Muse 에 넣을 통합 키가 나옵니다.'],
+    lines: ['승인된 신청의 초대 링크를 다시 보냅니다. 이전에 받은 초대 링크는 더 쓸 수 없습니다.', '아래 링크에서 키움 앱 키와 시크릿 키를 넣으면 AI 에이전트에 넣을 통합 키가 나옵니다.'],
   },
   /** 운영자가 신청을 승인할 때 */
   approved: {
     subject: `${SUBJECT} 신청 승인`, kind: 'invite', ttlMs: 7 * DAY_MS,
-    lines: ['키움 중계 서버 사용 신청이 승인되었습니다.', '아래 링크에서 키움 앱 키와 시크릿 키를 넣으면 Muse 에 넣을 통합 키가 나옵니다.'],
+    lines: ['키움 중계 서버 사용 신청이 승인되었습니다.', '아래 링크에서 키움 앱 키와 시크릿 키를 넣으면 AI 에이전트에 넣을 통합 키가 나옵니다.'],
   },
   /** 운영자가 동의를 요청할 때 (고지 변경 등) */
   consent: {
@@ -164,7 +164,7 @@ function compose(to: string, plan: Plan, url: string | null): MailMessage {
   const paragraphs: { text: string; link?: boolean }[] = plan.lines.map((text) => ({ text }));
   if (url && plan.link) {
     paragraphs.push({ text: url, link: true });
-    paragraphs.push({ text: `이 링크는 ${validity(plan.link.ttlMs)} 동안 한 번 쓸 수 있습니다. 다른 사람이나 Muse 에게 주지 말고 직접 여세요.` });
+    paragraphs.push({ text: `이 링크는 ${validity(plan.link.ttlMs)} 동안 한 번 쓸 수 있습니다. 다른 사람이나 AI 에이전트에게 주지 말고 직접 여세요.` });
   }
   paragraphs.push({ text: '신청하지 않았다면 이 메일을 무시하세요.' });
   return {

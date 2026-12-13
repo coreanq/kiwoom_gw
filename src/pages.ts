@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import type { OrderEntry } from './audit.ts';
-import { CONNECTOR_NAME, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
+import { CONNECTOR_NAME, CREDENTIAL_ENV, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
 import { consentIsCurrent, NOTICE_ITEMS } from './notice.ts';
 import { ORDER_TYPES } from './operations.ts';
 import { PERMISSIONS, type Consent, type Permission, type User, type UserStatus } from './store.ts';
@@ -248,7 +248,7 @@ export function kiwoomSteps(userMode: User['mode'], serverIp: string, last: stri
  */
 const COPY_SCRIPT = "(function(){var k=document.getElementById('combined-key'),s=document.getElementById('copy-status');"
   + "function fail(){s.textContent='자동 복사가 되지 않았습니다. 값을 선택해 직접 복사하세요.'}"
-  + "function copy(){if(!navigator.clipboard){fail();return}navigator.clipboard.writeText(k.textContent).then(function(){s.textContent='복사되었습니다. Muse 입력 화면에 붙여 넣으세요.'},fail)}"
+  + "function copy(){if(!navigator.clipboard){fail();return}navigator.clipboard.writeText(k.textContent).then(function(){s.textContent='복사되었습니다. AI 에이전트의 보안 입력 화면에 붙여 넣으세요.'},fail)}"
   + "k.addEventListener('click',copy);k.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();copy()}})})();";
 
 /** CSP script-src 에 넣을 값: 위 스크립트의 해시 */
@@ -259,33 +259,34 @@ export function inviteRevealPage(user: User, combinedKey: string, origin: string
     '키움 중계 서버 통합 키',
     `<main>
 <h1>${esc(user.name)}님의 통합 키</h1>
-<p class="lead">Muse 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 복사됩니다. "복사되었습니다" 가 보이지 않으면 값을 선택해 직접 복사하세요.</p>
+<p class="lead">AI 에이전트(Muse, Grok Bot 등)의 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 복사됩니다. "복사되었습니다" 가 보이지 않으면 값을 선택해 직접 복사하세요.</p>
 <div class="key" id="combined-key" role="button" tabindex="0" aria-describedby="copy-status">${esc(combinedKey)}</div>
 <p class="copied" id="copy-status" role="status"></p>
 <p class="anatomy"><span class="t">접속 토큰</span>.<span class="a">키움 앱 키</span>.<span class="s">키움 시크릿 키</span></p>
-<p class="caution">이 화면을 닫으면 다시 볼 수 없습니다. Muse 에 넣을 때까지 이 탭을 열어 두세요.</p>
+<p class="caution">이 화면을 닫으면 다시 볼 수 없습니다. 에이전트에 넣을 때까지 이 탭을 열어 두세요.</p>
 <p class="caution">키움 키가 들어 있는 값입니다. 채팅이나 메모에 붙여 넣지 마세요.</p>
 
-<h2>Muse 에 넣기</h2>
+<h2>AI 에이전트에 넣기</h2>
 <ol class="steps">
-<li><strong>통합 키를 Muse 에 열려 있는 통합 키 입력 화면에 그대로 붙여 넣습니다.</strong>
-<p>채팅창이 아니라 보안 저장소 입력 화면입니다. 입력 화면이 보이지 않으면 Muse 에게 이렇게 말하세요. Muse 가 입력 화면을 띄웁니다.</p>
+<li><strong>통합 키를 에이전트에 열려 있는 통합 키 입력 화면에 그대로 붙여 넣습니다.</strong>
+<p>채팅창이 아니라 보안 저장소 입력 화면입니다 (Muse 는 보안 저장소 입력 화면, Grok Bot 은 보안 비밀 카드). 입력 화면이 보이지 않으면 에이전트에게 이렇게 말하세요. 에이전트가 입력 화면을 띄웁니다.</p>
 <blockquote>"${esc(origin)} 의 사용법을 읽고 ${CONNECTOR_NAME} 커넥터로 키움 연결을 도와줘."</blockquote>
-<dl class="fields"><dt>항목 이름</dt><dd><code>${CONNECTOR_NAME}</code> (Muse 에서는 "Kiwoom Gw" 처럼 보일 수 있음)</dd>
+<dl class="fields"><dt>항목 이름</dt><dd><code>${CONNECTOR_NAME}</code> (Muse 에서는 "Kiwoom Gw" 처럼 보일 수 있음. Grok Bot 은 <code>${CREDENTIAL_ENV}</code>)</dd>
 <dt>주소</dt><dd><code>${esc(origin)}/api</code></dd>
 <dt>값</dt><dd>위의 통합 키</dd></dl>
 <p class="note">예전에 따로 넣어 둔 값이 있으면 지우고 하나만 남기세요.</p></li>
 <li><strong>키움 포털에서 앱의 허용 IP 에 이 서버 IP 가 들어 있는지 확인합니다.</strong>
 <p><code class="ip">${esc(serverIp)}</code></p>
 <p class="note">없으면 키움이 요청을 거절합니다.</p></li>
-<li><strong>Muse 가 연결을 확인합니다.</strong>
-<p>Muse 가 이름과 계좌번호를 보여 주면 끝입니다. 쓰려던 계좌가 맞는지 확인하세요.</p></li>
+<li><strong>에이전트가 연결을 확인합니다.</strong>
+<p>에이전트가 이름과 계좌번호를 보여 주면 끝입니다. 쓰려던 계좌가 맞는지 확인하세요.</p></li>
 </ol>
 
 <h2>쓰는 동안</h2>
 <ul class="rules">
-<li>Muse 가 값을 채팅에 붙여 넣으라고 하면 넣지 말고 "보안 저장소로 받아 줘"라고 말하세요.</li>
-<li>주문은 Muse 가 매번 확인을 받게 두세요. "항상 허용"으로 바꾸지 마세요.</li>
+<li>에이전트가 값을 채팅에 붙여 넣으라고 하면 넣지 말고 "보안 저장소로 받아 줘"라고 말하세요.</li>
+<li>보안 입력 화면이 없는 에이전트에는 넣지 마세요. 쓸 수 있는 에이전트는 <a href="/" target="_blank" rel="noopener">사용법</a>의 "쓸 수 있는 AI 에이전트" 에 있습니다.</li>
+<li>주문은 에이전트가 매번 확인을 받게 두세요. "항상 허용"으로 바꾸지 마세요.</li>
 <li>키움에서 처음 성공한 앱 키가 이 통합 키에 묶입니다. 키를 바꾸려면 운영자에게 "키 묶음 해제"와 새 초대 링크를 요청하세요.</li>
 </ul>
 </main>
