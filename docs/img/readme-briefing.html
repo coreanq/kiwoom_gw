@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<!--
+  README "브리핑 받기" 이미지의 원본 (docs/img/readme-briefing.png, 1280x640).
+  다시 만들기 (Windows, 이 폴더에서):
+    "C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1280,640 --screenshot=readme-briefing.png readme-briefing.html
+  실제로 받은 브리핑(2026-12-11 금요일 종가 기준)에서 관심 종목, 수급, 계좌 부분은 개인정보라 뺐습니다.
+  투자 권유처럼 읽히는 문구는 넣지 않습니다 (판단과 주문 승인은 사용자 몫).
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>kiwoom_gw 브리핑</title>
+<style>
+@font-face { font-family: 'Pretendard'; font-weight: 400; src: url('file:///C:/Windows/Fonts/Pretendard-Regular.ttf'); }
+@font-face { font-family: 'Pretendard'; font-weight: 500; src: url('file:///C:/Windows/Fonts/Pretendard-Medium.ttf'); }
+@font-face { font-family: 'Pretendard'; font-weight: 600; src: url('file:///C:/Windows/Fonts/Pretendard-SemiBold.ttf'); }
+@font-face { font-family: 'Noto Serif KR'; font-weight: 200 900; src: url('file:///C:/Windows/Fonts/NotoSerifKR-VF.ttf'); }
+
+:root {
+  --steel: #dce2e9;
+  --paper: #ffffff;
+  --ink: #1a2433;
+  --muted: #5e6b7c;
+  --up: #d7263d;      /* 한국 관례: 상승은 빨강 */
+  --down: #1f5fd1;    /* 하락은 파랑 */
+  --rule: #c3ccd6;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; height: 640px; overflow: hidden; }
+body {
+  display: grid; grid-template-columns: 500px 780px;
+  font-family: 'Pretendard', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  color: var(--ink); font-feature-settings: 'tnum'; word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── 왼쪽: 정해 둔 시각에 오는 브리핑 ── */
+.intro {
+  background: var(--steel);
+  padding: 52px 40px 44px 64px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.mark { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+.mark span { display: block; margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--muted); }
+.when { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 14px; }
+.clock { font-size: 150px; font-weight: 600; line-height: .9; letter-spacing: -0.05em; margin-left: -6px; }
+.clock small { display: block; margin: 18px 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
+.lead { margin: 18px 0 0; font-size: 19px; line-height: 1.6; font-weight: 500; color: #2d3a4b; letter-spacing: -0.01em; }
+.foot { font-size: 14.5px; line-height: 1.6; color: var(--muted); font-weight: 500; }
+
+/* ── 오른쪽: 비서가 보낸 한 장 ── */
+.chat {
+  background: var(--paper);
+  padding: 28px 52px 28px 48px;
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+}
+.me {
+  align-self: flex-end; background: var(--ink); color: #fff;
+  padding: 10px 17px; border-radius: 18px 18px 4px 18px;
+  font-size: 18px; line-height: 1.5; font-weight: 500; letter-spacing: -0.01em;
+}
+.brief {
+  align-self: flex-start; width: 672px; background: var(--paper);
+  border: 1.5px solid var(--ink); border-radius: 3px; overflow: hidden;
+}
+.brief header {
+  display: flex; justify-content: space-between; align-items: baseline;
+  background: var(--ink); color: #fff; padding: 9px 20px; font-size: 18px; font-weight: 600;
+}
+.brief header span { font-size: 14px; font-weight: 500; opacity: .85; }
+.summary {
+  padding: 16px 20px 14px; font-family: 'Noto Serif KR', serif; font-weight: 600;
+  font-size: 22px; line-height: 1.5; letter-spacing: -0.02em;
+}
+.brief section { padding: 12px 20px 12px; border-top: 1px dashed var(--rule); }
+.brief h2 { font-size: 14px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+
+.market { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+.idx .name { font-size: 15px; font-weight: 600; color: var(--muted); }
+.idx .value { font-size: 31px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.idx .change { font-size: 17px; font-weight: 600; color: var(--down); margin-left: 8px; letter-spacing: -0.01em; }
+/* 오른 종목 : 내린 종목 비율 (보합은 브리핑에 없어 뺐다) */
+.breadth { display: flex; height: 7px; margin-top: 10px; border-radius: 1px; overflow: hidden; }
+.breadth .u { background: var(--up); }
+.breadth .d { background: var(--down); }
+.counts { display: flex; justify-content: space-between; margin-top: 5px; font-size: 14px; font-weight: 500; }
+.counts .u { color: var(--up); }
+.counts .d { color: var(--down); }
+.note { margin-top: 12px; font-size: 14px; font-weight: 500; }
+.note b { color: var(--down); font-weight: 600; }
+
+.news { list-style: none; }
+.news li { font-size: 15.5px; line-height: 1.55; padding: 2px 0 4px 14px; position: relative; }
+.news li::before { content: ''; position: absolute; left: 0; top: 10px; width: 5px; height: 5px; background: var(--ink); border-radius: 50%; }
+.news b { font-weight: 600; }
+.brief footer { border-top: 1.5px solid var(--ink); padding: 10px 20px; font-size: 15.5px; font-weight: 500; }
+</style>
+</head>
+<body>
+<section class="intro">
+  <p class="mark">kiwoom_gw<span>키움증권 REST API 중계 서버</span></p>
+  <div>
+    <p class="when">매일 아침, 내가 정한 시각에</p>
+    <p class="clock">08:43<small>브리핑이 도착합니다</small></p>
+    <p class="lead">지수와 수급, 뉴스, 관심 종목과 잔고까지<br>AI 에이전트가 챙겨 줍니다.<br>장중 브리핑도 원하는 시각에 받습니다.</p>
+  </div>
+  <p class="foot">예약 기능이 있는 에이전트에서 받습니다.<br>실제 받은 브리핑에서 관심 종목, 수급,<br>계좌 부분을 뺀 예시입니다.</p>
+</section>
+
+<section class="chat">
+  <p class="me">매일 아침 8시 43분이랑 장중에 브리핑해 줘</p>
+  <article class="brief">
+    <header>장 마감 브리핑<span>12월 11일 (금) 종가 기준</span></header>
+    <p class="summary">코스피가 5% 넘게 빠진 날,<br>반도체 피크아웃 우려 기사가 이어졌어요.</p>
+    <section>
+      <h2>시장</h2>
+      <div class="market">
+        <div class="idx">
+          <p class="name">코스피</p>
+          <p class="value">5,064.32<span class="change">▼286.77 (-5.36%)</span></p>
+          <div class="breadth"><span class="u" style="width:13.4%"></span><span class="d" style="width:86.6%"></span></div>
+          <p class="counts"><span class="u">오른 종목 118</span><span class="d">내린 종목 765</span></p>
+        </div>
+        <div class="idx">
+          <p class="name">코스닥</p>
+          <p class="value">707.88<span class="change">▼25.90 (-3.53%)</span></p>
+          <p class="note">내린 종목이 <b>1,200</b>개였어요.</p>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h2>오늘 뉴스에 뜬 종목</h2>
+      <ul class="news">
+        <li><b>삼성전자, SK하이닉스</b>: AI 메모리 수요가 정점을 지나는 것 아니냐는 우려와, 오래 오른 반도체 수출 가격이 언제 꺾일지 따지는 기사가 나왔어요. 금요일 외국인 대규모 매도와 같은 흐름이에요.</li>
+        <li><b>하이브(352820)</b>: BTS 투어 매출이 연간 신기록을 세웠다는 기사예요.</li>
+      </ul>
+    </section>
+    <footer>다음 브리핑은 월요일 아침 8시 43분에 드릴게요.</footer>
+  </article>
+</section>
+</body>
+</html>
