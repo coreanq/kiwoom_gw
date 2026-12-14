@@ -6,8 +6,8 @@
  *   (주문이 실제로 접수됐는지 모르는 상황에서 다시 보내면 이중 주문이 될 수 있음)
  */
 
-import { sha256, type Mode } from '../store.ts';
-import type { KiwoomCreds } from '../auth.ts';
+import { sha256, type Mode } from '../../store.ts';
+import type { KiwoomCreds } from './index.ts';
 import { login } from './condition.ts';
 import { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
 import { openFillWatch, within, type FillWatch } from './fill-watch.ts';

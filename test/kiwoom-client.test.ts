@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KiwoomClient, KiwoomError } from '../src/kiwoom/client.ts';
+import { KiwoomClient, KiwoomError } from '../src/brokers/kiwoom/client.ts';
 import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
 
 const A = { appKey: 'appA', secretKey: 'secA' };

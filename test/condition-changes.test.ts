@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ConditionMemory, conditionSearch, type Ctx, type Listed } from '../src/operations.ts';
+import { ConditionMemory, conditionSearch, type Ctx, type Listed } from '../src/brokers/kiwoom/operations.ts';
 
 const A: Listed = { code: '005930', name: '삼성전자' };
 const B: Listed = { code: '000660', name: 'SK하이닉스' };

@@ -96,7 +96,7 @@ test('new users start without email or consent, and carry only the known fields'
   assert.equal(u.consent, null);
   assert.deepEqual(
     Object.keys(u).sort(),
-    ['consent', 'createdAt', 'email', 'id', 'keyPin', 'lastUsedAt', 'mode', 'name', 'permissions', 'status', 'tokenHash'],
+    ['broker', 'consent', 'createdAt', 'email', 'id', 'keyPin', 'lastUsedAt', 'mode', 'name', 'permissions', 'status', 'tokenHash'],
   );
 });
 
@@ -413,4 +413,31 @@ test('purge drops links a week after they were used or expired', () => {
   const onDisk = readFileSync(file, 'utf8');
   assert.ok(!onDisk.includes(sha256(usedRaw)));
   assert.ok(onDisk.includes(sha256(liveRaw)));
+});
+
+test('the same key fingerprint under a different broker is not held by another user', () => {
+  const s = new Store(tempFile());
+  const holder = s.createUser({ name: 'holder', mode: 'mock', permissions: [] });
+  s.updateUser(holder.id, { keyPin: 'fp' });
+  assert.equal(holder.broker, 'kiwoom');
+  assert.equal(s.keyHeldByOther('fp', 'u2', 'kiwoom'), true);
+  assert.equal(s.keyHeldByOther('fp', 'u2', 'toss'), false);
+  assert.equal(s.keyHeldByOther('fp', holder.id, 'kiwoom'), false, 'the holder itself is not "another user"');
+});
+
+test('a new user and a new application take a broker, default kiwoom, and approval carries it to the user', () => {
+  const file = tempFile();
+  const s = new Store(file);
+  assert.equal(s.createUser({ name: 'a', mode: 'mock', permissions: [] }).broker, 'kiwoom');
+  assert.equal(s.createUser({ name: 'b', mode: 'mock', permissions: [], broker: 'toss' }).broker, 'toss');
+
+  const plain = s.upsertApplication(applicationInput);
+  assert.equal(plain.broker, 'kiwoom');
+  const toss = s.upsertApplication({ ...applicationInput, email: 'toss@example.com', broker: 'toss' });
+  assert.equal(toss.broker, 'toss');
+  s.confirmApplication(plain.id);
+  s.confirmApplication(toss.id);
+  assert.equal(s.approveApplication(plain.id, 'mock', ['info']).broker, 'kiwoom');
+  assert.equal(s.approveApplication(toss.id, 'mock', ['info']).broker, 'toss');
+  assert.deepEqual(new Store(file).listUsers().map((u) => u.broker), ['kiwoom', 'toss', 'kiwoom', 'toss'], 'saved and reloaded');
 });

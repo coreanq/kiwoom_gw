@@ -4,11 +4,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Mode } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 const BUY = { code: '005930', qty: 1, type: 'market', confirm: true };
@@ -29,11 +29,12 @@ function setup() {
     return fake.fetch(input, init);
   };
   const clock = { now: Date.UTC(2026, 11, 11, 1, 0) };
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fetchImpl), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fetchImpl), now: () => clock.now, fillCheckWaitsMs: [0, 0, 0] }), orderLog,
     admin: { verify: async (jwt) => (jwt === 'good' ? 'boss@example.com' : null) },
     site: { publicOrigin: ORIGIN, serverIp: '127.0.0.1' },
-    now: () => clock.now, fillCheckWaitsMs: [0, 0, 0],
+    now: () => clock.now,
   });
 
   /** 사용자 하나와, 그 사용자의 접속 토큰으로 (기본은 자기) 앱 키를 실어 보내는 요청 */

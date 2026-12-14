@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { serve } from '@hono/node-server';
 import { Store } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
 import { NOTICE_TEXT } from '../src/consent.ts';
 import { NOTICE_CHANGED_AT } from '../src/notice.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 
@@ -20,8 +20,9 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'kb-client-'));
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch) }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['info', 'balance', 'buy', 'sell', 'condition'] });
@@ -307,9 +308,10 @@ test('buy and sell --confirm wait for the fill by default; --wait 0 keeps the qu
     opened += 1;
     throw new Error('no websocket in tests');
   };
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch, { openSocket }), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
-    admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' }, fillCheckWaitsMs: [0],
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch, { openSocket }), fillCheckWaitsMs: [0] }), orderLog,
+    admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['buy', 'sell'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
@@ -363,8 +365,9 @@ function appWith(o: { consent: { version: string; at: string } | null }) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-client-'));
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch), now: () => NOTICE_CHANGED_AT + 86_400_000 }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
     now: () => NOTICE_CHANGED_AT + 86_400_000,
   });

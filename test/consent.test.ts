@@ -7,13 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { Store, type User } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { KEY_TAKEN_MESSAGE, keyFingerprint } from '../src/auth.ts';
+import { KEY_TAKEN_MESSAGE } from '../src/auth.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
 import { addNotice } from '../src/consent.ts';
 import { NOTICE_CHANGED_AT, NOTICE_VERSION } from '../src/notice.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 const KEY = 'APPKEY-1';
 const DAY = 86_400_000;
@@ -36,10 +37,11 @@ function setup(o: Opts = {}) {
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
   const clock = { now: o.at ?? IN_GRACE };
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch), now: () => clock.now, fillCheckWaitsMs: [0, 0, 0] }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    now: () => clock.now, fillCheckWaitsMs: [0, 0, 0],
+    now: () => clock.now,
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['info', 'balance', 'buy', 'sell'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;

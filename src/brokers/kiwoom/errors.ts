@@ -1,12 +1,28 @@
 /** 키움 오류 판별 (REST·WebSocket 공용) */
 
-export class KiwoomError extends Error {
+import { BrokerError } from '../types.ts';
+
+export class KiwoomError extends BrokerError {
   readonly returnCode: number | null;
   readonly httpStatus: number | null;
   constructor(message: string, returnCode: number | null = null, httpStatus: number | null = null) {
     super(message);
     this.returnCode = returnCode;
     this.httpStatus = httpStatus;
+  }
+
+  /** HTTP 응답이 있었다 (없으면 연결 실패·시간 초과) */
+  get answered(): boolean {
+    return this.httpStatus !== null;
+  }
+
+  /** 키움이 코드로 거절했다 */
+  get refused(): boolean {
+    return this.returnCode !== null;
+  }
+
+  body(): Record<string, unknown> {
+    return { error: this.message, kiwoomCode: this.returnCode };
   }
 }
 

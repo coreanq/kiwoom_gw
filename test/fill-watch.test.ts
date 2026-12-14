@@ -6,14 +6,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
-import { parseFillEvent } from '../src/kiwoom/fill-watch.ts';
-import { SocketTimeout, type Socket } from '../src/kiwoom/socket.ts';
-import { KiwoomError } from '../src/kiwoom/errors.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
+import { parseFillEvent } from '../src/brokers/kiwoom/fill-watch.ts';
+import { SocketTimeout, type Socket } from '../src/brokers/kiwoom/socket.ts';
+import { KiwoomError } from '../src/brokers/kiwoom/errors.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -148,10 +148,14 @@ function setup(opts: { checkWaits?: number[]; budgetMs?: number; pollMs?: number
   };
   const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fetch, { openSocket: server.open }), orderLog,
+    store,
+    brokers: kiwoomOnly({
+      client: new KiwoomClient(ENDPOINTS, fetch, { openSocket: server.open }),
+      fillCheckWaitsMs: opts.checkWaits ?? [0],
+      fillWaitTiming: { setupMs: 150, secondMs: 10, pollMs: opts.pollMs ?? 0, ...(opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs }) },
+    }),
+    orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    fillCheckWaitsMs: opts.checkWaits ?? [0],
-    fillWaitTiming: { setupMs: 150, secondMs: 10, pollMs: opts.pollMs ?? 0, ...(opts.budgetMs === undefined ? {} : { budgetMs: opts.budgetMs }) },
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: ['buy', 'sell'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;

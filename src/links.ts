@@ -12,8 +12,8 @@
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { pendingFull, postGuards, type PageFn } from './apply.ts';
-import { KEY_TAKEN_MESSAGE, keyFingerprint, type KiwoomCreds } from './auth.ts';
-import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
+import { BROKER_UNAVAILABLE_MESSAGE, KEY_TAKEN_MESSAGE } from './auth.ts';
+import { BrokerError, type Brokers } from './brokers/types.ts';
 import { contactLine } from './link-mail.ts';
 import { consentIsCurrent, NOTICE_ITEMS, NOTICE_VERSION } from './notice.ts';
 import { inviteRevealPage } from './pages.ts';
@@ -24,7 +24,7 @@ import type { Application, Consent, LinkKind, Store, User } from './store.ts';
 
 export interface LinkDeps {
   store: Store;
-  client: Pick<KiwoomClient, 'token' | 'dropUser'>;
+  brokers: Brokers;
   publicOrigin: string;
   /** 사용자가 키움에 등록할 서버 IP */
   serverIp: string;
@@ -43,7 +43,7 @@ const KIWOOM_DOWN = '키움이 지금 답하지 않습니다. 잠시 뒤 다시 
 const PENDING_FULL = '확인을 기다리는 신청이 많아 지금은 접수할 수 없습니다. 나중에 이 링크를 다시 열어 주세요. 링크는 메일을 받은 때부터 24시간 동안 쓸 수 있습니다.';
 
 /** 링크 화면에서 받은 키움 키 두 개를 검사한다. 키움 토큰 발급으로 확인하고 통합 키(토큰.앱키.시크릿)를 만드는 데만 쓰며 저장하지 않는다 */
-function parseKiwoomKeys(form: FormBody): KiwoomCreds | { error: string } {
+function parseKiwoomKeys(form: FormBody): { appKey: string; secretKey: string } | { error: string } {
   const appKey = String(form.appKey ?? '').trim();
   const secretKey = String(form.secretKey ?? '').trim();
   if (!appKey || !secretKey) return { error: '키움 앱 키와 시크릿 키를 모두 넣으세요.' };
@@ -130,7 +130,7 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     if (kind === 'stop') {
       if (!d.store.useLink(raw, kind)) return gone(c, 410);
       d.store.updateUser(user.id, { status: 'suspended' });
-      d.client.dropUser(user.id);
+      d.brokers[user.broker]?.dropUser(user.id);
       return message(c, 200, '사용 중단', '사용을 멈췄습니다. 삭제는 운영자가 처리합니다.');
     }
 
@@ -159,7 +159,10 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     if (missing) return reshow(now.user, missing);
     const keys = parseKiwoomKeys(form);
     if ('error' in keys) return reshow(now.user, keys.error);
-    const fingerprint = keyFingerprint(keys.appKey);
+    const broker = d.brokers[now.user.broker];
+    if (!broker) return message(c, 403, '링크', BROKER_UNAVAILABLE_MESSAGE);
+    const creds = broker.parseCreds([keys.appKey, keys.secretKey]);
+    const fingerprint = broker.fingerprint(creds);
     // 묶인 사용자는 묶인 키로만: 다른 키면 그 이유로 먼저 (다른 사용자에게 등록됐는지는 알리지 않는다)
     const pinned = now.user.keyPin;
     if (pinned !== null && pinned !== fingerprint) return reshow(now.user, NOT_THE_PINNED_KEY);
@@ -168,11 +171,11 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     // 여기서는 묶지 않는다 (묶기는 /api 첫 사용 때)
     const proving = now.user;
     try {
-      await d.client.token(proving.id, proving.mode, keys);
+      await broker.prove(proving, creds);
     } catch (err) {
       // 키움이 답하고 거절했을 때만 키 문제로 안내한다. 답이 없으면(장애·시간 초과) 키 묶음 해제로 보내지 않는다. 그 밖의 오류는 onError 로
-      if (!(err instanceof KiwoomError)) throw err;
-      if (err.httpStatus === null) return reshow(proving, KIWOOM_DOWN, 503);
+      if (!(err instanceof BrokerError)) throw err;
+      if (!err.answered) return reshow(proving, KIWOOM_DOWN, 503);
       return reshow(proving, pinned !== null ? NOT_THE_PINNED_KEY : KEY_REFUSED);
     }
     // 마지막 await 뒤: 그 사이 링크가 쓰였거나 사용자가 정지됐거나 키 묶음이 바뀌었으면 쓰인 링크처럼 답하고 아무것도 하지 않는다
@@ -181,13 +184,13 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     // 동의를 묻지 않았는데 그 사이 지금 판의 동의가 없어졌어도 같다 (체크 박스 없이 동의를 기록하지 않는다)
     if (!askConsent && !consentIsCurrent(now.user.consent)) return gone(c, 410);
     // 증명한 뒤에야 다른 사용자를 본다. 누구인지는 말하지 않는다
-    if (d.store.keyHeldByOther(fingerprint, now.user.id)) return reshow(now.user, KEY_TAKEN_MESSAGE);
+    if (d.store.keyHeldByOther(fingerprint, now.user.id, now.user.broker)) return reshow(now.user, KEY_TAKEN_MESSAGE);
 
     // 여기부터 await 없이 쓴다: 링크 사용·새 토큰·동의를 저장 한 번에 (실패하면 아무것도 바뀌지 않는다)
     const u = now.user;
     const token = d.store.redeemLink(raw, kind, askConsent ? consentNow() : (u.consent as Consent));
     if (token === null) return gone(c, 410);
-    d.client.dropUser(u.id);
+    broker.dropUser(u.id);
     return page(c, inviteRevealPage(u, `${token}.${keys.appKey}.${keys.secretKey}`, d.publicOrigin, d.serverIp), 200, { copyScript: true });
   };
 

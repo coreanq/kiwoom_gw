@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Store, type Permission } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { FakeKiwoom, currentConsent } from './helpers.ts';
+import { FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 /** 키움 WebSocket 흉내: LOGIN → CNSRLST → CNSRREQ(연속조회), PING 도 보낸다 */
 class FakeKiwoomWs {
@@ -104,8 +104,9 @@ async function setup(permissions: Permission[] = ['condition']) {
   const client = new KiwoomClient(endpoints, rest.fetch, { wsBudgetMs: 500 });
   const dir = mkdtempSync(join(tmpdir(), 'kb-cond-'));
   const store = new Store(join(dir, 'users.json'));
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client, orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
   });
   const user = store.createUser({ name: 'a', mode: 'mock', permissions });

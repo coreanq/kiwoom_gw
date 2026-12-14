@@ -4,11 +4,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
 import { NOTICE_ITEMS } from '../src/notice.ts';
-import { currentConsent, ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { currentConsent, ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 
@@ -19,7 +19,7 @@ function setup() {
   const client = new KiwoomClient(ENDPOINTS, fake.fetch);
   const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client, orderLog,
+    store, brokers: kiwoomOnly({ client }), orderLog,
     admin: { verify: async (jwt) => (jwt === 'good' ? 'boss@example.com' : null) },
     site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
   });

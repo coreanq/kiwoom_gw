@@ -15,6 +15,14 @@ export const PERMISSIONS: readonly Permission[] = ['info', 'balance', 'buy', 'se
 /** mock = 키움 모의투자, real = 실전 */
 export type Mode = 'mock' | 'real';
 
+/** 사용자 한 명은 증권사 하나만 쓴다. 저장 파일에 없거나 모르는 값이면 kiwoom 으로 읽는다 */
+export type BrokerId = 'kiwoom' | 'toss';
+export const BROKER_IDS: readonly BrokerId[] = ['kiwoom', 'toss'];
+
+function readBroker(v: unknown): BrokerId {
+  return BROKER_IDS.find((id) => id === v) ?? 'kiwoom';
+}
+
 /** approved = 승인됨(아직 키 발급 전) */
 export type UserStatus = 'approved' | 'active' | 'suspended';
 
@@ -27,6 +35,7 @@ export interface User {
   id: string;
   name: string;
   mode: Mode;
+  broker: BrokerId;
   permissions: Permission[];
   status: UserStatus;
   /** sha256(접속 토큰). 초대 링크를 열기 전에는 null */
@@ -43,7 +52,7 @@ export interface User {
 
 /** 저장 파일에서 읽는 사용자 필드. 이 밖의 필드(예전 빌드가 남긴 것)는 읽을 때 버린다 */
 const USER_FIELDS: readonly (keyof User)[] = [
-  'id', 'name', 'mode', 'permissions', 'status', 'tokenHash', 'keyPin', 'createdAt', 'lastUsedAt', 'email', 'consent',
+  'id', 'name', 'mode', 'broker', 'permissions', 'status', 'tokenHash', 'keyPin', 'createdAt', 'lastUsedAt', 'email', 'consent',
 ];
 
 export interface Application {
@@ -51,6 +60,7 @@ export interface Application {
   email: string;
   name: string;
   mode: Mode;
+  broker: BrokerId;
   permissions: Permission[];
   reason: string;
   consent: Consent;
@@ -87,7 +97,7 @@ export type UserPatch = Partial<
   Pick<User, 'name' | 'mode' | 'permissions' | 'status' | 'keyPin' | 'lastUsedAt' | 'consent' | 'email'>
 >;
 
-export type ApplicationInput = Omit<Application, 'id' | 'state' | 'createdAt' | 'confirmedAt'>;
+export type ApplicationInput = Omit<Application, 'id' | 'state' | 'createdAt' | 'confirmedAt' | 'broker'> & { broker?: BrokerId };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UNCONFIRMED_TTL_MS = DAY_MS;
@@ -122,10 +132,11 @@ function migrate(parsed: Record<string, unknown>): { data: Data; changed: boolea
   const users = (parsed.users as Record<string, unknown>[]).map((raw) => {
     // 아는 필드만, 없는 필드는 null (2026-12-10 파일에는 메일·동의가 없다: 그 사용자는 동의 전까지 /api 에서 403)
     const u = Object.fromEntries(USER_FIELDS.map((key) => [key, raw[key] ?? null])) as unknown as User;
+    u.broker = readBroker(raw.broker);
     // 배포된 적 없는 옛 상태(키·계좌가 겹쳐 멈춤)는 정지로 읽는다
     if (raw.status === 'conflict') u.status = 'suspended';
     const keys = Object.keys(raw);
-    if (keys.length !== USER_FIELDS.length || USER_FIELDS.some((key) => !keys.includes(key)) || u.status !== raw.status) changed = true;
+    if (keys.length !== USER_FIELDS.length || USER_FIELDS.some((key) => !keys.includes(key)) || u.status !== raw.status || u.broker !== raw.broker) changed = true;
     return u;
   });
 
@@ -146,6 +157,12 @@ function migrate(parsed: Record<string, unknown>): { data: Data; changed: boolea
 
   const applications = Array.isArray(parsed.applications) ? (parsed.applications as Application[]) : [];
   if (!Array.isArray(parsed.applications)) changed = true;
+  for (const a of applications) {
+    if (!isRecord(a)) continue;
+    const broker = readBroker(a.broker);
+    if (a.broker !== broker) changed = true;
+    a.broker = broker;
+  }
 
   const m = isRecord(parsed.meta) ? parsed.meta : {};
   const meta: Meta = { applyOpen: typeof m.applyOpen === 'boolean' ? m.applyOpen : false };
@@ -193,11 +210,12 @@ export class Store {
     return this.data.users.find((u) => u.email === e);
   }
 
-  createUser(input: { name: string; mode: Mode; permissions: Permission[] }): User {
+  createUser(input: { name: string; mode: Mode; permissions: Permission[]; broker?: BrokerId }): User {
     const user: User = {
       id: randomUUID(),
       name: input.name,
       mode: input.mode,
+      broker: input.broker ?? 'kiwoom',
       permissions: [...input.permissions],
       status: 'active',
       tokenHash: null,
@@ -228,9 +246,9 @@ export class Store {
     this.save();
   }
 
-  /** 다른 사용자(상태와 상관없이)에게 이 키 지문이 묶여 있는가. 키움 키 하나는 사용자 한 명에게만 */
-  keyHeldByOther(fingerprint: string, exceptId: string): boolean {
-    return this.data.users.some((u) => u.id !== exceptId && u.keyPin === fingerprint);
+  /** 같은 증권사를 쓰는 다른 사용자(상태와 상관없이)에게 이 키 지문이 묶여 있는가. 키 하나는 사용자 한 명에게만 */
+  keyHeldByOther(fingerprint: string, exceptUserId: string, broker: BrokerId): boolean {
+    return this.data.users.some((u) => u.id !== exceptUserId && u.broker === broker && u.keyPin === fingerprint);
   }
 
   // ── 접속 토큰 ────────────────────────────────────────
@@ -416,6 +434,7 @@ export class Store {
       email,
       name: input.name,
       mode: input.mode,
+      broker: input.broker ?? 'kiwoom',
       permissions: [...input.permissions],
       reason: input.reason,
       consent: { ...input.consent },
@@ -450,6 +469,7 @@ export class Store {
       id: randomUUID(),
       name: application.name,
       mode,
+      broker: application.broker,
       permissions: [...permissions],
       status: 'approved',
       tokenHash: null,

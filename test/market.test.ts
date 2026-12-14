@@ -6,11 +6,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Permission } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 /** 2026-12-10 16:00 UTC = 2026-12-11 01:00 KST (UTC 날짜와 KST 날짜가 다른 시각) */
 const NOW = Date.UTC(2026, 11, 10, 16, 0);
@@ -19,10 +19,11 @@ function setup(permissions: Permission[] = ['info'], clock = { now: NOW }) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-market-'));
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch), now: () => clock.now, fillCheckWaitsMs: [0, 0, 0] }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    now: () => clock.now, fillCheckWaitsMs: [0, 0, 0],
+    now: () => clock.now,
   });
   const login = (perms: Permission[]) => {
     const user = store.createUser({ name: '홍길동', mode: 'mock', permissions: perms });

@@ -3,9 +3,8 @@
  * 모두 읽기만 한다. 금액 단위는 원.
  */
 
-import {
-  choice, dateParam, num, pagedRows, periodParams, price, str, stripPrefix, type Ctx, type Query, type Row,
-} from './operations.ts';
+import { num, pagedRows, price, stripPrefix, type Ctx, type Row } from './operations.ts';
+import { choice, dateParam, periodParams, str, type Query } from '../../input.ts';
 
 const ACNT = '/api/dostk/acnt';
 

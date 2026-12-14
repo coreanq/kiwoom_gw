@@ -3,11 +3,9 @@
  * 모두 읽기만 한다. 같은 이름의 키움 칸이라도 TR 마다 코드 뜻이 달라서 TR 별로 따로 적는다.
  */
 
-import {
-  call, choice, dateParam, hundredths, InputError, intParam, kstDate, num, pagedRows, parseCode, periodParams, price, str, stripPrefix, type Ctx, type Query,
-  type Row,
-} from './operations.ts';
-import type { TrGate } from './tr-gate.ts';
+import { call, hundredths, num, pagedRows, price, stripPrefix, type Ctx, type Row } from './operations.ts';
+import { choice, dateParam, InputError, intParam, kstDate, parseCode, periodParams, str, type Query } from '../../input.ts';
+import type { TrGate } from '../../tr-gate.ts';
 
 const MRKCOND = '/api/dostk/mrkcond';
 const RKINFO = '/api/dostk/rkinfo';

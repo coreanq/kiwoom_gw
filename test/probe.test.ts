@@ -6,14 +6,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Permission } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
-import { KiwoomError } from '../src/kiwoom/errors.ts';
-import { probeRealtime } from '../src/kiwoom/probe.ts';
-import { SocketTimeout, type Socket } from '../src/kiwoom/socket.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
+import { KiwoomError } from '../src/brokers/kiwoom/errors.ts';
+import { probeRealtime } from '../src/brokers/kiwoom/probe.ts';
+import { SocketTimeout, type Socket } from '../src/brokers/kiwoom/socket.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 type Msg = Record<string, unknown>;
 
@@ -184,11 +184,14 @@ function setupApp(permissions: Permission[] = ['info']) {
   const store = new Store(join(dir, 'users.json'));
   const fake = new FakeKiwoom();
   const server = new FakeServer();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch, { openSocket: server.open, wsBudgetMs: 2000 }),
-    orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store,
+    brokers: kiwoomOnly({
+      client: new KiwoomClient(ENDPOINTS, fake.fetch, { openSocket: server.open, wsBudgetMs: 2000 }), fillCheckWaitsMs: [0], probeWaitMs: 20,
+    }),
+    orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    fillCheckWaitsMs: [0], probeWaitMs: 20,
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;

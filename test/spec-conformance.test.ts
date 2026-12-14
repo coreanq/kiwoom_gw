@@ -13,12 +13,12 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
-import { KiwoomClient, type KiwoomRequest, type KiwoomResult } from '../src/kiwoom/client.ts';
-import { keyFingerprint, type KiwoomCreds } from '../src/auth.ts';
+import { KiwoomClient, type KiwoomRequest, type KiwoomResult } from '../src/brokers/kiwoom/client.ts';
+import { keyFingerprint, type KiwoomCreds } from '../src/brokers/kiwoom/index.ts';
 import type { Mode } from '../src/store.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { ENDPOINTS, currentConsent } from './helpers.ts';
+import { ENDPOINTS, currentConsent, kiwoomOnly } from './helpers.ts';
 
 interface TrSpec {
   path: string;
@@ -150,10 +150,11 @@ async function runDrives() {
   const dir = mkdtempSync(join(tmpdir(), 'kb-spec-'));
   const store = new Store(join(dir, 'users.json'));
   const client = new RecordingClient(ENDPOINTS, async () => new Response('{}'));
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client, orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client, now: () => Date.UTC(2026, 11, 10, 1, 0), fillCheckWaitsMs: [0], slowTrGapMs: 0 }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    now: () => Date.UTC(2026, 11, 10, 1, 0), fillCheckWaitsMs: [0], slowTrGapMs: 0,
+    now: () => Date.UTC(2026, 11, 10, 1, 0),
   });
   const user = store.createUser({ name: '명세', mode: 'mock', permissions: ['info', 'balance', 'buy', 'sell', 'condition'] });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;

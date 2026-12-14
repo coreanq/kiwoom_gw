@@ -2,14 +2,20 @@
  * 중계 서버가 제공하는 기능 전부. 호출자가 api-id 나 경로를 고를 수 없다 (정해진 것만).
  */
 
-import type { KiwoomCreds } from './auth.ts';
-import type { OrderEntry, OrderLog, OrderType } from './audit.ts';
-import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
-import { listConditions, searchCondition } from './kiwoom/condition.ts';
-import type { FillEvent, FillWatch } from './kiwoom/fill-watch.ts';
-import { probeRealtime } from './kiwoom/probe.ts';
-import type { User } from './store.ts';
-import type { TrGate } from './tr-gate.ts';
+import type { OrderEntry, OrderType } from '../../audit.ts';
+import type { KiwoomClient } from './client.ts';
+import { listConditions, searchCondition } from './condition.ts';
+import type { FillEvent, FillWatch } from './fill-watch.ts';
+import type { KiwoomCreds } from './index.ts';
+import { probeRealtime } from './probe.ts';
+import {
+  InputError, isPrice, ORDER_TYPE_INFO, parseCode, parseConfirm, parseOrder, str,
+  type AmendAction, type AmendInput, type AvailableQuery, type ChartPeriod, type ChartQuery, type OrderInput,
+} from '../../input.ts';
+import { isDuplicate, sendOnce, type LogBase, type OrderTools, type Sent } from '../../orders.ts';
+import type { User } from '../../store.ts';
+import type { TrGate } from '../../tr-gate.ts';
+import type { OrderSession } from '../ops.ts';
 
 export interface Ctx {
   client: KiwoomClient;
@@ -17,16 +23,7 @@ export interface Ctx {
   creds: KiwoomCreds;
 }
 
-export class InputError extends Error {}
-
-const CODE_RE = /^[0-9A-Z]{6}$/;
 const MAX_PAGES = 5;
-
-export function parseCode(raw: string): string {
-  const code = raw.trim().toUpperCase();
-  if (!CODE_RE.test(code)) throw new InputError('종목코드는 6자리여야 합니다 (예: 005930).');
-  return code;
-}
 
 /** "+75000", "-00000100", "000021850" → 숫자. 키움 예시의 "--28837" 은 음수로 읽는다. 빈 값은 null */
 export function num(v: unknown): number | null {
@@ -89,44 +86,6 @@ export async function pagedRows(
     if (page + 1 >= maxPages) return { rows, truncated: true, first };
     nextKey = r.nextKey;
   }
-}
-
-/** 한국 날짜 YYYYMMDD */
-export function kstDate(ms: number): string {
-  return new Date(ms + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
-}
-
-/** 숫자 문자열만 정수로. 없으면 null, 형식이 틀리면 InputError */
-export function intParam(raw: string | undefined, message: string): number | null {
-  if (raw === undefined || raw === '') return null;
-  if (!/^\d{1,9}$/.test(raw)) throw new InputError(message);
-  return Number(raw);
-}
-
-export type Query = Record<string, string | undefined>;
-
-export const str = (v: unknown) => String(v ?? '').trim();
-
-/** 선택 날짜 YYYYMMDD. 없으면 null */
-export function dateParam(raw: string | undefined, name: string): string | null {
-  if (raw === undefined || raw === '') return null;
-  if (!/^\d{8}$/.test(raw)) throw new InputError(`날짜(${name})는 YYYYMMDD 8자리입니다 (예: 20260105).`);
-  return raw;
-}
-
-export function periodParams(q: Query, today: string, defaultFrom: string | null) {
-  const from = dateParam(q.from, 'from') ?? defaultFrom;
-  if (from === null) throw new InputError('시작일 from(YYYYMMDD)을 넣으세요.');
-  const to = dateParam(q.to, 'to') ?? today;
-  if (from > to) throw new InputError('시작일(from)이 종료일(to)보다 늦습니다.');
-  return { from, to };
-}
-
-/** 표에 있는 이름만 받는다. 없으면 기본값 */
-export function choice<T extends string>(raw: string | undefined, allowed: readonly T[], def: T, name: string): T {
-  if (raw === undefined || raw === '') return def;
-  if (!(allowed as readonly string[]).includes(raw)) throw new InputError(`${name} 값은 ${allowed.join(', ')} 중 하나입니다.`);
-  return raw as T;
 }
 
 /** 이 키움 키(토큰)에 연결된 계좌번호 (ka00001). 키움 주문 요청에는 계좌 칸이 없어 이 계좌로 나간다 */
@@ -249,13 +208,6 @@ export class StockList {
   }
 }
 
-export function parseSearchQuery(raw: string | undefined): string {
-  const q = (raw ?? '').trim();
-  if (!q) throw new InputError('검색어 q 를 넣으세요 (종목 이름 일부나 6자리 종목코드, 예: 삼성전자).');
-  if (q.length > 40) throw new InputError('검색어는 40자까지입니다.');
-  return q;
-}
-
 /** 이름 일부(대소문자 무시) 또는 종목코드가 같은 것. 코드나 이름이 똑같은 것을 앞에 */
 export async function searchStocks(ctx: Ctx, list: StockList, q: string) {
   const lower = q.toLowerCase();
@@ -267,8 +219,6 @@ export async function searchStocks(ctx: Ctx, list: StockList, q: string) {
 
 // ── 차트 ─────────────────────────────────────────────
 
-export type ChartPeriod = 'tick' | 'minute' | 'day' | 'week' | 'month' | 'year';
-
 const STOCK_CHARTS: Record<ChartPeriod, { apiId: string; listKey: string }> = {
   tick: { apiId: 'ka10079', listKey: 'stk_tic_chart_qry' },
   minute: { apiId: 'ka10080', listKey: 'stk_min_pole_chart_qry' },
@@ -277,41 +227,6 @@ const STOCK_CHARTS: Record<ChartPeriod, { apiId: string; listKey: string }> = {
   month: { apiId: 'ka10083', listKey: 'stk_mth_pole_chart_qry' },
   year: { apiId: 'ka10094', listKey: 'stk_yr_pole_chart_qry' },
 };
-export const STOCK_CHART_PERIODS = Object.keys(STOCK_CHARTS) as ChartPeriod[];
-
-/** 틱·분 차트에서 고를 수 있는 단위 (키움 tic_scope) */
-const CHART_UNITS: Partial<Record<ChartPeriod, number[]>> = {
-  tick: [1, 3, 5, 10, 30],
-  minute: [1, 3, 5, 10, 15, 30, 45, 60],
-};
-const CHART_MAX_COUNT = 500;
-
-export interface ChartQuery {
-  period: ChartPeriod;
-  /** 틱·분 차트의 단위. 일·주·월·년은 null */
-  unit: number | null;
-  count: number;
-  /** 기준일 YYYYMMDD. 일·주·월·년은 없으면 오늘(KST), 분은 없으면 키움 기본(오늘), 틱은 받지 않음 */
-  date: string | null;
-}
-
-export function parseChartQuery(q: Record<string, string | undefined>, periods: readonly ChartPeriod[], today: string): ChartQuery {
-  const period = q.period as ChartPeriod;
-  if (!periods.includes(period)) throw new InputError(`period 는 ${periods.join(', ')} 중 하나입니다.`);
-  const units = CHART_UNITS[period];
-  const rawUnit = intParam(q.unit, 'unit 은 숫자입니다.');
-  if (!units && rawUnit !== null) throw new InputError('unit 은 tick(틱), minute(분) 차트에만 씁니다.');
-  const unit = units ? (rawUnit ?? 1) : null;
-  if (units && !units.includes(unit!)) {
-    throw new InputError(`${period === 'tick' ? '틱' : '분'} 차트의 unit 은 ${units.join(', ')} 중 하나입니다.`);
-  }
-  const count = intParam(q.count, `count 는 1~${CHART_MAX_COUNT} 사이 정수입니다.`) ?? 60;
-  if (count < 1 || count > CHART_MAX_COUNT) throw new InputError(`count 는 1~${CHART_MAX_COUNT} 사이 정수입니다.`);
-  const date = q.date === undefined || q.date === '' ? null : q.date;
-  if (date !== null && !/^\d{8}$/.test(date)) throw new InputError('date 는 YYYYMMDD 8자리입니다 (예: 20260105).');
-  if (date !== null && period === 'tick') throw new InputError('틱 차트는 date 를 받지 않습니다 (당일 것만 나옴).');
-  return { period, unit, count, date: date ?? (units ? null : today) };
-}
 
 /** 차트 한 줄. scale 은 키움이 100배로 주는 지수 값을 되돌릴 때 쓴다 */
 function chartRow(r: Row, intraday: boolean, scale = 1) {
@@ -347,7 +262,6 @@ const INDEXES: Record<string, { mrkt: string; name: string }> = {
   '001': { mrkt: '0', name: '코스피' },
   '101': { mrkt: '1', name: '코스닥' },
 };
-export const INDEX_CHART_PERIODS: ChartPeriod[] = ['day', 'minute'];
 
 export function parseIndexCode(raw: string): string {
   const code = raw.trim();
@@ -510,20 +424,6 @@ export async function orderStatus(ctx: Ctx, orderNo: string, code: string) {
   return done ? status('filled', done) : status('notFound', null);
 }
 
-export interface AvailableQuery {
-  code: string;
-  side: 'buy' | 'sell';
-  price: number;
-}
-
-export function parseAvailable(q: Record<string, string | undefined>): AvailableQuery {
-  const code = parseCode(q.code ?? '');
-  if (q.side !== 'buy' && q.side !== 'sell') throw new InputError("side 는 'buy'(매수) 또는 'sell'(매도) 입니다.");
-  const p = intParam(q.price, 'price 는 1 이상의 정수(원)입니다.');
-  if (p === null || p < 1) throw new InputError('price 는 1 이상의 정수(원)입니다.');
-  return { code, side: q.side, price: p };
-}
-
 /** 주문가능금액 (kt00010). orderableQty 는 증거금 100% 기준 */
 export async function available(ctx: Ctx, q: AvailableQuery) {
   const { data: d } = await call(ctx, 'kt00010', ACNT, { stk_cd: q.code, trde_tp: q.side === 'buy' ? '2' : '1', uv: String(q.price) });
@@ -539,25 +439,20 @@ export async function available(ctx: Ctx, q: AvailableQuery) {
 
 // ── 주문 ─────────────────────────────────────────────
 
-/** 주문 유형 → 키움 매매구분(trde_tp), 한글 이름, 가격이 필요한가 */
-export const ORDER_TYPES: Record<OrderType, { trdeTp: string; name: string; priced: boolean }> = {
-  market: { trdeTp: '3', name: '시장가', priced: false },
-  limit: { trdeTp: '0', name: '지정가', priced: true },
-  'limit-ioc': { trdeTp: '10', name: '지정가(IOC)', priced: true },
-  best: { trdeTp: '6', name: '최유리지정가', priced: false },
-  'best-ioc': { trdeTp: '16', name: '최유리지정가(IOC)', priced: false },
-};
+/** 주문 유형 → 키움 매매구분(trde_tp) */
+const TRDE_TP: Record<OrderType, string> = { market: '3', limit: '0', 'limit-ioc': '10', best: '6', 'best-ioc': '16' };
 
-/** 주문 기능이 앱 하나에서 함께 쓰는 것 */
-export interface OrderTools {
-  log: OrderLog;
-  now: () => number;
+/** 주문 유형 → 키움 매매구분(trde_tp), 한글 이름, 가격이 필요한가 (이름·가격은 ORDER_TYPE_INFO) */
+export const ORDER_TYPES = Object.fromEntries(
+  (Object.keys(ORDER_TYPE_INFO) as OrderType[]).map((t) => [t, { trdeTp: TRDE_TP[t], ...ORDER_TYPE_INFO[t] }]),
+) as Record<OrderType, { trdeTp: string; name: string; priced: boolean }>;
+
+/** 매수·매도 접수 뒤 체결 확인 시간 (키움 것. 주문 기록·이중 주문 표는 src/orders.ts 의 OrderTools) */
+export interface FillTiming {
   /** 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수 */
   fillWaitsMs: readonly number[];
   /** waitSec 를 준 매수·매도의 실시간 체결 대기 시간 */
   fillWait: FillWaitTiming;
-  /** 최근 보낸 매수·매도 → 보낸 시각 (같은 주문을 10초 안에 다시 보내지 않게) */
-  recentOrders: Map<string, number>;
 }
 
 /** 실시간 체결 대기 시간 (테스트에서 줄인다) */
@@ -572,66 +467,6 @@ export interface FillWaitTiming {
   budgetMs: number;
 }
 
-export interface OrderInput {
-  code: string;
-  qty: number;
-  type: OrderType;
-  price: number | null;
-  confirm: boolean;
-  /** 매수·매도를 보낸 뒤 체결을 기다릴 최대 초. 0 이면 예전처럼 fillWaitsMs 로만 확인 */
-  waitSec: number;
-}
-
-function parseConfirm(v: unknown): boolean {
-  if (v !== undefined && typeof v !== 'boolean') throw new InputError('confirm 은 true 또는 false 입니다.');
-  return v === true;
-}
-
-const MAX_WAIT_SEC = 45;
-
-function parseWaitSec(v: unknown): number {
-  if (v === undefined) return 0;
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > MAX_WAIT_SEC) throw new InputError(`waitSec 는 0~${MAX_WAIT_SEC} 초입니다.`);
-  return v;
-}
-
-const isPrice = (p: unknown): p is number => typeof p === 'number' && Number.isInteger(p) && p >= 1;
-
-export function parseOrder(body: unknown): OrderInput {
-  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
-  const code = parseCode(String(b.code ?? ''));
-  const qty = b.qty;
-  if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1) {
-    throw new InputError('qty 는 1 이상의 정수여야 합니다.');
-  }
-  const type = b.type as OrderType;
-  if (typeof type !== 'string' || !Object.hasOwn(ORDER_TYPES, type)) {
-    throw new InputError("type 은 'market'(시장가), 'limit'(지정가), 'limit-ioc'(지정가 IOC), 'best'(최유리지정가), 'best-ioc'(최유리지정가 IOC) 중 하나입니다.");
-  }
-  const { name, priced } = ORDER_TYPES[type];
-  const p = b.price;
-  if (priced && !isPrice(p)) throw new InputError(`${name}(${type}) 주문에는 price(원, 정수)가 필요합니다.`);
-  if (!priced && p !== undefined && p !== null) throw new InputError(`${name}(${type}) 주문에는 price 를 넣지 않습니다.`);
-  return { code, qty, type, price: priced ? (p as number) : null, confirm: parseConfirm(b.confirm), waitSec: parseWaitSec(b.waitSec) };
-}
-
-const UNKNOWN_MSG = '키움 응답을 받지 못해 주문 접수 여부를 알 수 없습니다. 잔고나 주문 내역을 먼저 확인하고, 다시 주문할지 사용자에게 물어보세요.';
-
-const DUPLICATE_WINDOW_MS = 10_000;
-const DUPLICATE_MSG = '같은 주문(종목·수량·유형·가격)을 10초 안에 다시 보내서 막았습니다. 키움에는 보내지 않았습니다. '
-  + '앞 주문이 들어갔는지 order-status, orders, fills 로 먼저 확인하고, 정말 한 번 더 주문하려면 사용자에게 확인받은 뒤 잠시 후 다시 보내세요.';
-
-/** 같은 주문을 10초 안에 또 보내려 하면 true. 아니면 지금 보내는 것으로 적어 둔다 (결과와 상관없이) */
-function isDuplicate(tools: OrderTools, key: string): boolean {
-  const now = tools.now();
-  for (const [k, at] of tools.recentOrders) if (now - at >= DUPLICATE_WINDOW_MS) tools.recentOrders.delete(k);
-  if (tools.recentOrders.has(key)) return true;
-  tools.recentOrders.set(key, now);
-  return false;
-}
-
-type LogBase = Omit<OrderEntry, 'outcome' | 'orderNo' | 'message'>;
-
 /** 접수 응답에서 기록할 번호(log)와 돌려줄 번호(reply). 보통 주문은 주문번호, 예약주문은 예약번호·등록일 */
 type Receipt<R> = (data: Row) => { log: Pick<OrderEntry, 'orderNo' | 'registeredDate'>; reply: R };
 
@@ -640,25 +475,14 @@ const orderReceipt: Receipt<{ orderNo: string | null }> = (d) => {
   return { log: { orderNo }, reply: { orderNo } };
 };
 
-/** 주문 요청을 한 번만 보내고 결과를 기록한다. 실패해도 다시 보내지 않는다 */
-async function sendOrder<S, R>(
-  ctx: Ctx, apiId: string, body: Record<string, unknown>, base: LogBase, summary: S, log: OrderLog, unknownMsg: string, receipt: Receipt<R>,
-) {
-  try {
+/** sendOnce 에 넘기는 키움 주문 TR 한 번. 키움이 코드로 거절하면 KiwoomError(refused)를 던진다 */
+function sendTr<R>(ctx: Ctx, apiId: string, body: Record<string, unknown>, receipt: Receipt<R>) {
+  return async (): Promise<Sent<R>> => {
     const { data } = await call(ctx, apiId, ORDR, body);
     const r = receipt(data);
     const message = String(data.return_msg ?? '');
-    log.append({ ...base, outcome: 'accepted', ...r.log, message });
-    return { status: 200 as const, body: { ok: true as const, outcome: 'accepted' as const, ...r.reply, message, order: summary } };
-  } catch (e) {
-    // 키움이 코드로 거절한 경우만 "거절". 그 밖(시간 초과·네트워크·5xx)은 접수 여부를 모른다
-    if (e instanceof KiwoomError && e.returnCode !== null) {
-      log.append({ ...base, outcome: 'rejected', orderNo: null, message: e.message });
-      return { status: 502 as const, body: { ok: false as const, outcome: 'rejected' as const, error: e.message, order: summary } };
-    }
-    log.append({ ...base, outcome: 'unknown', orderNo: null, message: e instanceof Error ? e.message : String(e) });
-    return { status: 504 as const, body: { ok: false as const, outcome: 'unknown' as const, error: unknownMsg, order: summary } };
-  }
+    return { ...r, message };
+  };
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -761,84 +585,42 @@ async function waitForFill(
   return poll([0, ...Array<number>(more).fill(step)]);
 }
 
-/** arrivedAt: 이 요청이 서버에 도착한 시각 (Date.now 기준). 체결 기다림은 여기서부터 잰다 (묶기가 걸린 시간만큼 짧아진다) */
-export async function placeOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools, arrivedAt = Date.now()) {
-  const summary = { side, code: order.code, qty: order.qty, type: order.type, price: order.price, mode: ctx.user.mode };
-  if (!order.confirm) {
-    return {
-      status: 200 as const,
-      body: {
-        preview: true,
-        order: summary,
-        typeName: ORDER_TYPES[order.type].name,
-        message: '아직 주문하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.',
-      },
-    };
-  }
-
-  if (isDuplicate(tools, [ctx.user.id, side, order.code, order.qty, order.type, order.price ?? ''].join('|'))) {
-    return { status: 409 as const, body: { ok: false, error: DUPLICATE_MSG, order: summary } };
-  }
-
-  const base: LogBase = {
-    at: new Date().toISOString(),
-    userId: ctx.user.id,
-    userName: ctx.user.name,
-    email: ctx.user.email,
-    mode: ctx.user.mode,
-    side,
-    code: order.code,
-    qty: order.qty,
-    type: order.type,
-    price: order.price,
-  };
+/**
+ * 매수(kt10000)·매도(kt10001) 하나의 키움 쪽 세션: 실시간 체결 대기, 한 번 보내기, 체결 확인.
+ * 미리보기·이중 주문 막기·기록·한 번만 보내기는 src/orders.ts 의 placeOrder 가 하고, 이 세션은 그 안에서만 쓴다
+ */
+export async function beginOrder(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, timing: FillTiming): Promise<OrderSession> {
   // waitSec 가 있으면 주문을 보내기 전에 실시간 00 을 등록해 둔다 (체결 통보가 주문 응답보다 먼저 올 수 있음).
   // 준비는 setupMs 안에서만 하고, 안 되면 null 이라 주문은 그대로 한 번 나간다
   const watch = order.waitSec > 0
-    ? await ctx.client.fillWatch(ctx.user.id, ctx.user.mode, ctx.creds, tools.fillWait.setupMs).catch(() => null)
+    ? await ctx.client.fillWatch(ctx.user.id, ctx.user.mode, ctx.creds, timing.fillWait.setupMs).catch(() => null)
     : null;
-  try {
-    // 여기서 한 번만 보낸다. 아래 어느 길로도 다시 보내지 않는다
-    const sent = await sendOrder(ctx, side === 'buy' ? 'kt10000' : 'kt10001', {
-      dmst_stex_tp: 'KRX',
-      stk_cd: order.code,
-      ord_qty: String(order.qty),
-      ord_uv: order.price === null ? '' : String(order.price),
-      trde_tp: ORDER_TYPES[order.type].trdeTp,
-    }, base, summary, tools.log, UNKNOWN_MSG, orderReceipt);
-    if (sent.status !== 200) return sent;
-    // 접수 기록을 남긴 뒤에 확인한다
-    let fill;
-    if (order.waitSec === 0) {
-      fill = await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs);
-    } else if (!watch) {
-      fill = { ...(await checkFill(ctx, sent.body.orderNo, order.code, tools.fillWaitsMs)), source: 'poll' as const };
-    } else {
+  return {
+    send: async () => {
+      const { data } = await call(ctx, side === 'buy' ? 'kt10000' : 'kt10001', ORDR, {
+        dmst_stex_tp: 'KRX',
+        stk_cd: order.code,
+        ord_qty: String(order.qty),
+        ord_uv: order.price === null ? '' : String(order.price),
+        trde_tp: ORDER_TYPES[order.type].trdeTp,
+      });
+      const { orderNo } = orderReceipt(data).reply;
+      return { orderNo, message: String(data.return_msg ?? '') };
+    },
+    fill: async (orderNo, arrivedAt) => {
+      if (order.waitSec === 0) return checkFill(ctx, orderNo, order.code, timing.fillWaitsMs);
+      if (!watch) return { ...(await checkFill(ctx, orderNo, order.code, timing.fillWaitsMs)), source: 'poll' as const };
       // 기다림은 요청이 도착한 때부터 budgetMs 안에 끝나고, 마지막 조회도 거기에 조회 간격 한 번을 더한 때까지만.
       // 이미 지났으면 기다리지 않고 바로 답한다 (주문은 위에서 한 번 나갔고, 결과는 오류가 아니다)
-      const deadline = Math.min(Date.now() + order.waitSec * tools.fillWait.secondMs, arrivedAt + tools.fillWait.budgetMs);
-      const end = arrivedAt + tools.fillWait.budgetMs + tools.fillWait.pollMs;
-      fill = await waitForFill(ctx, watch, sent.body.orderNo, order.code, deadline, end, tools.fillWait, tools.fillWaitsMs);
-    }
-    return { status: sent.status, body: { ...sent.body, fill } };
-  } finally {
-    watch?.close();
-  }
+      const deadline = Math.min(Date.now() + order.waitSec * timing.fillWait.secondMs, arrivedAt + timing.fillWait.budgetMs);
+      const end = arrivedAt + timing.fillWait.budgetMs + timing.fillWait.pollMs;
+      return waitForFill(ctx, watch, orderNo, order.code, deadline, end, timing.fillWait, timing.fillWaitsMs);
+    },
+    close: () => watch?.close(),
+  };
 }
 
 // ── 취소·정정 ─────────────────────────────────────────
-
-export type AmendAction = 'cancel' | 'modify';
-
-export interface AmendInput {
-  orderNo: string;
-  code: string;
-  /** 0 = 남은 수량 전부 */
-  qty: number;
-  /** 정정의 새 가격. 취소는 null */
-  price: number | null;
-  confirm: boolean;
-}
 
 export function parseAmend(action: AmendAction, body: unknown): AmendInput {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
@@ -877,6 +659,7 @@ export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInpu
     userName: ctx.user.name,
     email: ctx.user.email,
     mode: ctx.user.mode,
+    broker: 'kiwoom',
     side: action,
     code: input.code,
     qty: input.qty,
@@ -886,8 +669,8 @@ export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInpu
   };
   const target = { dmst_stex_tp: 'KRX', orig_ord_no: input.orderNo, stk_cd: input.code };
   return action === 'cancel'
-    ? sendOrder(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, base, summary, tools.log, AMEND_UNKNOWN_MSG, orderReceipt)
-    : sendOrder(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, base, summary, tools.log, AMEND_UNKNOWN_MSG, orderReceipt);
+    ? sendOnce(sendTr(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, orderReceipt), base, summary, tools.log, AMEND_UNKNOWN_MSG)
+    : sendOnce(sendTr(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, orderReceipt), base, summary, tools.log, AMEND_UNKNOWN_MSG);
 }
 
 // ── 예약주문 ─────────────────────────────────────────
@@ -976,6 +759,7 @@ export async function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: Or
     userName: ctx.user.name,
     email: ctx.user.email,
     mode: ctx.user.mode,
+    broker: 'kiwoom',
     side: side === 'buy' ? 'reserve-buy' : 'reserve-sell',
     code: order.code,
     qty: order.qty,
@@ -986,7 +770,7 @@ export async function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: Or
   const body: Record<string, string> = { rsrv_ord_tp: '1', trde_tp: RESERVE_TRDE_TP[order.type]!, stk_cd: order.code, ord_qty: String(order.qty) };
   if (order.price !== null) body.ord_uv = String(order.price);
   body.dmst_stex_tp = 'KRX';
-  return sendOrder(ctx, side === 'buy' ? 'kt03311' : 'kt03312', body, base, summary, tools.log, RESERVE_UNKNOWN_MSG, reserveReceipt);
+  return sendOnce(sendTr(ctx, side === 'buy' ? 'kt03311' : 'kt03312', body, reserveReceipt), base, summary, tools.log, RESERVE_UNKNOWN_MSG);
 }
 
 export interface ReserveCancelInput {
@@ -1054,6 +838,7 @@ export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, too
     userName: ctx.user.name,
     email: ctx.user.email,
     mode: ctx.user.mode,
+    broker: 'kiwoom',
     side: 'reserve-cancel',
     code: '',
     qty: 0,
@@ -1063,7 +848,7 @@ export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, too
     registeredDate: input.registeredDate,
   };
   const body = { ord_dt: input.orderDate, rgst_dt: input.registeredDate, rgst_seq: input.seq, rsrv_ord_tp: input.kind };
-  return sendOrder(ctx, 'kt03313', body, base, summary, tools.log, RESERVE_CANCEL_UNKNOWN_MSG, () => ({ log: { orderNo: null }, reply: {} }));
+  return sendOnce(sendTr(ctx, 'kt03313', body, () => ({ log: { orderNo: null }, reply: {} })), base, summary, tools.log, RESERVE_CANCEL_UNKNOWN_MSG);
 }
 
 export function parseSeq(raw: string): string {

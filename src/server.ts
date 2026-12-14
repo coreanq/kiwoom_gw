@@ -8,7 +8,8 @@ import { makeAccessVerifier } from './access.ts';
 import { createApp } from './app.ts';
 import { OrderLog } from './audit.ts';
 import { loadConfig } from './config.ts';
-import { KiwoomClient } from './kiwoom/client.ts';
+import { KiwoomClient } from './brokers/kiwoom/client.ts';
+import { kiwoomBroker } from './brokers/kiwoom/index.ts';
 import { purgeAndNotify } from './link-mail.ts';
 import { cloudflareSender, Mailer } from './mailer.ts';
 import { hasMailDomain, turnstileVerifier } from './public-guard.ts';
@@ -37,7 +38,7 @@ const orderLog = new OrderLog(join(config.dataDir, 'orders.jsonl'));
 
 const app = createApp({
   store,
-  client: new KiwoomClient(config.endpoints),
+  brokers: { kiwoom: kiwoomBroker({ client: new KiwoomClient(config.endpoints) }) },
   orderLog,
   admin: { verify: makeAccessVerifier(config.access) },
   site: { publicOrigin: config.publicOrigin, serverIp: config.serverIp },

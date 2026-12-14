@@ -190,3 +190,7 @@ unset GW_TOKEN KIWOOM_APP_KEY KIWOOM_SECRET_KEY
 4. Cloud Shell: `rm ~/kiwoom-gw.tgz` → 새 `release/kiwoom-gw.tgz` 업로드 → `bash ~/cloudshell-deploy.sh`
 
 확인에 실패하면 직전 묶음으로 자동으로 되돌립니다. 되돌린 뒤 데이터도 되돌려야 하면 1번의 백업으로 복원합니다.
+
+### 증권사 필드가 생긴 빌드
+이 빌드부터 `data/users.json` 의 사용자와 신청마다 `broker`(증권사)가 붙습니다. 처음 시작할 때 서버가 스스로 써 넣고, 예전 사용자는 모두 `kiwoom` 이 됩니다. 따로 할 일은 없습니다.
+이전 빌드로 되돌려도 키움 사용자는 그대로 쓸 수 있습니다 (이전 빌드는 사용자의 이 필드를 읽을 때 버리고, 신청에 남은 것은 쓰지 않습니다). `data/orders.jsonl` 의 새 줄에도 `broker` 가 붙는데, 이전 빌드는 이 값을 쓰지 않습니다.

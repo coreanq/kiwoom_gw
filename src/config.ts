@@ -3,7 +3,7 @@
  */
 
 import type { AccessConfig } from './access.ts';
-import type { Endpoints } from './kiwoom/client.ts';
+import type { Endpoints } from './brokers/kiwoom/client.ts';
 
 export interface Config {
   host: string;

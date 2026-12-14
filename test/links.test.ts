@@ -5,13 +5,13 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type ApplicationInput, type LinkKind, type User } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
 import { AGE_TEXT, NOTICE_ITEMS, NOTICE_VERSION, PRIVACY_CONSENT_TEXT } from '../src/notice.ts';
 import { esc } from '../src/pages.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 const CONTACT = 'help@example.com';
@@ -57,10 +57,11 @@ function setup() {
     return fake.fetch(input, init);
   };
   const client = new KiwoomClient(ENDPOINTS, fetchImpl);
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
     store,
-    client,
-    orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    brokers: kiwoomOnly({ client, now }),
+    orderLog,
     admin: { verify: async (jwt) => (jwt === 'good' ? 'boss@example.com' : null) },
     site: { publicOrigin: ORIGIN, serverIp: SERVER_IP },
     now,

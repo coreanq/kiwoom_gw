@@ -6,12 +6,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Permission } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog, type OrderEntry } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
 import { adminPage } from '../src/pages.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 function setup(permissions: Permission[] = ['balance', 'buy', 'sell'], clock = { now: Date.UTC(2026, 11, 10, 9, 0) }) {
   const dir = mkdtempSync(join(tmpdir(), 'kb-rsrv-'));
@@ -19,9 +19,9 @@ function setup(permissions: Permission[] = ['balance', 'buy', 'sell'], clock = {
   const fake = new FakeKiwoom();
   const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog,
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch), now: () => clock.now, fillCheckWaitsMs: [0], slowTrGapMs: 0 }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
-    now: () => clock.now, fillCheckWaitsMs: [0], slowTrGapMs: 0,
+    now: () => clock.now,
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;

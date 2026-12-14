@@ -12,33 +12,28 @@ import { Hono, type Context } from 'hono';
 import { routePath } from 'hono/route';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { publicRoutes } from './apply.ts';
-import { authenticate, AuthError, requireAnyPermission, requirePermission, type KiwoomCreds } from './auth.ts';
-import { fillsOn, history, journal, realizedPnl, todayPnl } from './account-history.ts';
+import { authenticate, AuthError, requireAnyPermission, requirePermission } from './auth.ts';
 import type { OrderLog } from './audit.ts';
 import { ensureBound, type BindDeps } from './binding.ts';
+import type { Feature } from './brokers/features.ts';
+import type { Ops } from './brokers/ops.ts';
+import { BrokerError, UnsupportedError, UnsupportedValueError, type Broker, type Brokers, type OpCtx } from './brokers/types.ts';
 import { clientScript } from './client-script.ts';
 import { addNotice, requireConsent } from './consent.ts';
 import { guideText } from './guide.ts';
-import { KiwoomError, type KiwoomClient } from './kiwoom/client.ts';
 import { linkTtlMs, validity } from './link-mail.ts';
 import {
-  accountNumbers, amendOrder, available, balance, cash, ConditionMemory, conditionList, conditionSearch, dateParam, filledOrders, INDEX_CHART_PERIODS, indexChart, indexInfo,
-  InputError, kstDate, openOrders, orderbook, orderStatus, parseAmend, parseAvailable, parseChartQuery, parseCode, parseIndexCode, parseOrder, parseOrderNo,
-  parseSearchQuery, parseSeq, placeOrder, searchStocks, STOCK_CHART_PERIODS, stockChart, stockInfo, StockList, stockProfile, type Ctx,
-  type FillWaitTiming, type OrderTools, cancelReservation, parseReservation, parseReserveCancel, placeReservation, realtimeProbe, reservations,
-} from './operations.ts';
-import {
-  afterHours, credit, etf, etfList, marketInvestors, news, newsDetail, parseNewsId, parseSectorCode, parseThemeCode, rankings, sectorInvestors,
-  sectors, sectorStocks, shortSelling, stockInvestors, stockInvestorsTotal, strength, theme, themes,
-} from './market-data.ts';
+  CHART_UNITS, dateParam, INDEX_CHART_PERIODS, InputError, kstDate, parseAvailable, parseChartQuery, parseCode, parseOrder, parseSearchQuery, STOCK_CHART_PERIODS,
+  type ChartQuery,
+} from './input.ts';
 import type { Mailer } from './mailer.ts';
 import { linkRoutes } from './links.ts';
+import { placeOrder, type OrderTools } from './orders.ts';
 import { linkCreatedPage } from './admin-pages.ts';
 import { adminRoutes, adminTop, type AdminDeps } from './admin-routes.ts';
 import { adminPage, COPY_SCRIPT_SRC, messagePage } from './pages.ts';
 import { hasMailDomain, type HasMailDomain, type VerifyTurnstile } from './public-guard.ts';
 import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
-import { TrGate } from './tr-gate.ts';
 
 export interface AdminOptions {
   /** Access JWT 를 검증해 관리자 이메일을 돌려준다. 실패·미설정이면 null */
@@ -54,20 +49,14 @@ export interface SiteOptions {
 
 export interface Deps {
   store: Store;
-  client: KiwoomClient;
+  /** 이 서버에 붙은 증권사. 사용자마다 그 사용자의 broker 로 고른다 */
+  brokers: Brokers;
+  /** 주문 기록 (주문을 적을 때, 관리 화면에 최근 주문을 보여 줄 때) */
   orderLog: OrderLog;
   admin: AdminOptions;
   site: SiteOptions;
   /** 지금 시각(ms). 테스트에서 바꿔 끼운다 (기본 Date.now) */
   now?: () => number;
-  /** 매수·매도 접수 뒤 체결을 확인하기 전 기다리는 시간(ms) 목록. 길이 = 확인 횟수. 테스트에서는 0 */
-  fillCheckWaitsMs?: number[];
-  /** waitSec 를 준 매수·매도의 실시간 체결 대기 시간. 테스트에서 줄인다 (기본 FILL_WAIT_TIMING) */
-  fillWaitTiming?: Partial<FillWaitTiming>;
-  /** 초당 1회 한도 TR(뉴스·예약주문 조회)을 같은 사용자가 연달아 부를 때 띄우는 간격(ms). 테스트에서는 0 */
-  slowTrGapMs?: number;
-  /** 실시간 확인에서 두 번째 접속 뒤 첫 접속을 지켜보는 시간(ms). 기본 3초 */
-  probeWaitMs?: number;
   /** 메일 발송 (Cloudflare Email Sending + 예산). 없으면 공개 신청·링크 다시 받기는 닫힌다 */
   mailer?: Mailer;
   /** 공개 신청서의 Turnstile 확인 */
@@ -79,8 +68,10 @@ export interface Deps {
   operatorContact?: string | null;
 }
 
-/** keyRefused: GET /me 에서 처음 쓰는 키를 키움이 거절한 이유 (묶기가 넘겨줌) */
-type Env = { Variables: { user: User; creds: KiwoomCreds; adminEmail: string; keyRefused: KiwoomError | undefined; arrivedAt: number } };
+/** keyRefused: GET /me 에서 처음 쓰는 키를 증권사가 거절한 이유 (묶기가 넘겨줌). creds: 그 증권사의 parseCreds 가 돌려준 키 */
+type Env = {
+  Variables: { user: User; broker: Broker<any>; creds: unknown; adminEmail: string; keyRefused: BrokerError | undefined; arrivedAt: number };
+};
 
 /** 관리·초대 HTML 응답 공통 헤더 */
 const PAGE_HEADERS: Record<string, string> = {
@@ -125,18 +116,6 @@ function parseUserForm(form: Record<string, unknown>): { name: string; mode: Mod
 
 const LAST_USED_WRITE_MS = 60_000;
 
-/** 매수·매도 접수 뒤 체결 확인: 보낸 뒤 약 0.3초, 1초, 2.5초에 한 번씩 */
-const FILL_CHECK_WAITS_MS = [300, 700, 1500];
-
-/**
- * 매수·매도 waitSec: 실시간 접속 준비 3초까지, waitSec 1 = 1초, 접속이 끊기면 2초마다 조회.
- * 준비·주문·기다림 전체를 요청을 받은 때부터 40초 안에 끝낸다 (그 뒤 조회 한 번까지 클라이언트 시간 제한 60초보다 짧게)
- */
-const FILL_WAIT_TIMING: FillWaitTiming = { setupMs: 3000, secondMs: 1000, pollMs: 2000, budgetMs: 40_000 };
-
-/** 초당 1회 한도 TR 사이 간격. 키움 한도보다 조금 넉넉히 */
-const SLOW_TR_GAP_MS = 1100;
-
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
 const IMAGES = new Map([
   ['kiwoom-simple-auth-qr.png', 'image/png'],
@@ -145,17 +124,15 @@ const IMAGES = new Map([
 const ASSET_DIR = new URL('../assets/', import.meta.url);
 
 export function createApp(deps: Deps) {
-  const { store, client, orderLog } = deps;
+  const { store, brokers, orderLog } = deps;
   const now = deps.now ?? Date.now;
-  const stockList = new StockList(now);
-  const orderTools: OrderTools = {
-    log: orderLog, now, fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS,
-    fillWait: { ...FILL_WAIT_TIMING, ...deps.fillWaitTiming }, recentOrders: new Map(),
-  };
-  const conditionMemory = new ConditionMemory(now);
-  const slowTrs = new TrGate(deps.slowTrGapMs ?? SLOW_TR_GAP_MS);
   const publicOrigin = deps.site.publicOrigin;
-  const binding: BindDeps = { store, client };
+  const binding: BindDeps = { store, brokers };
+  /** 그 사용자의 증권사 메모리(토큰·접속)를 지운다 (정지·키 묶음 해제·삭제) */
+  const dropUser = (u: User) => brokers[u.broker]?.dropUser(u.id);
+  /** 주문 기록·시계·이중 주문 표: 앱 하나에 하나. 매수·매도(src/orders.ts)가 쓰고, 증권사의 취소·정정·예약에도 같은 것을 준다 */
+  const orderTools: OrderTools = { log: orderLog, now, recentOrders: new Map() };
+  for (const broker of Object.values(brokers)) broker?.useOrderTools?.(orderTools);
   const app = new Hono<Env>();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -221,7 +198,7 @@ export function createApp(deps: Deps) {
   app.post('/admin/users/:id/suspend', (c) => {
     const u = userOr404(c.req.param('id'));
     store.updateUser(u.id, { status: 'suspended' });
-    client.dropUser(u.id);
+    dropUser(u);
     return back(c);
   });
 
@@ -237,14 +214,14 @@ export function createApp(deps: Deps) {
     const u = userOr404(c.req.param('id'));
     // 키 지문을 지운다. 그 사용자의 다음 요청이 그때 보낸 키를 다시 묶는다
     store.updateUser(u.id, { keyPin: null });
-    client.dropUser(u.id);
+    dropUser(u);
     return back(c);
   });
 
   app.post('/admin/users/:id/delete', (c) => {
     const u = userOr404(c.req.param('id'));
     store.deleteUser(u.id);
-    client.dropUser(u.id);
+    dropUser(u);
     return back(c);
   });
 
@@ -262,7 +239,7 @@ export function createApp(deps: Deps) {
   }, page));
 
   // ── 일회용 링크 /l/:token, 예전 초대 /invite/:token (GET 은 보기만, POST 에서 한 번 쓴다) ──
-  app.route('/', linkRoutes({ store, client, publicOrigin, serverIp: deps.site.serverIp, now, operatorContact: deps.operatorContact }, page));
+  app.route('/', linkRoutes({ store, brokers, publicOrigin, serverIp: deps.site.serverIp, now, operatorContact: deps.operatorContact }, page));
 
   // ── /api ─────────────────────────────────────────────
   const api = new Hono<Env>();
@@ -272,200 +249,275 @@ export function createApp(deps: Deps) {
 
   api.use('*', async (c, next) => {
     c.set('arrivedAt', Date.now()); // 주문의 체결 기다림은 묶기 전, 요청이 도착한 때부터 잰다 (FillWatch 처럼 Date.now 기준)
-    const { user, creds } = authenticate(store, c.req.raw.headers);
+    const { user, broker, creds } = authenticate(store, brokers, c.req.raw.headers);
     c.set('user', user); // 묶기에서 막혀도 notice 를 붙일 수 있게 일찍 둔다
     const last = user.lastUsedAt ? Date.parse(user.lastUsedAt) : 0;
     if (Date.now() - last > LAST_USED_WRITE_MS) store.updateUser(user.id, { lastUsedAt: new Date().toISOString() });
     // 키 묶기는 처리 전에. 막히면 처리하지 않는다 (주문이 남의 키로 나가지 않게)
     try {
-      await ensureBound(binding, user, creds);
+      await ensureBound(binding, user, broker, creds);
     } catch (err) {
       // GET /me 만: 처음 쓰는 키를 키움이 거절했으면 me 가 그 이유를 알린다 (첫 사용 확인용). 아무것도 묶이지 않았다.
-      // 키움이 답하지 않은 경우(연결 실패·시간 초과, httpStatus 없음)와 다른 사용자의 키 403 은 그대로 던진다
-      const refusedOnMe = c.req.method === 'GET' && c.req.path === '/api/me' && err instanceof KiwoomError && err.httpStatus !== null;
+      // 키움이 답하지 않은 경우(연결 실패·시간 초과, answered 아님)와 다른 사용자의 키 403 은 그대로 던진다
+      const refusedOnMe = c.req.method === 'GET' && c.req.path === '/api/me' && err instanceof BrokerError && err.answered;
       if (!refusedOnMe) throw err;
       c.set('keyRefused', err);
     }
     // 고지 동의는 묶기 다음, 핸들러 전에 (정지·다른 사용자의 키 답이 동의 답보다 먼저)
     requireConsent(c, user, now());
+    c.set('broker', broker);
     c.set('creds', creds);
     await next();
   });
 
-  const ctx = (c: { get: (k: 'user' | 'creds') => unknown }): Ctx => ({
-    client,
+  const ctx = (c: { get: (k: 'user' | 'creds') => unknown }): OpCtx => ({
     user: c.get('user') as User,
-    creds: c.get('creds') as KiwoomCreds,
+    creds: c.get('creds'),
   });
+
+  /** 사용자의 증권사에서 이 기능을 꺼낸다. 없으면 증권사를 부르기 전에 501 (UnsupportedError) */
+  const opOf = <K extends keyof Ops>(c: { get: (k: 'broker') => unknown }, feature: Feature, name: K): NonNullable<Ops<any>[K]> => {
+    const broker = c.get('broker') as Broker<any>;
+    const op = broker.ops[name];
+    if (broker.features[feature] === false || !op) throw new UnsupportedError(broker, feature);
+    return op;
+  };
+
+  /** 기능이 일부 값만 되는 증권사(표의 값이 배열)에서 이 값이 표에 없으면 400 (UnsupportedValueError). 표가 true 면 아무것도 하지 않는다 */
+  const requireValue = (c: { get: (k: 'broker') => unknown }, feature: Feature, token: string): void => {
+    const broker = c.get('broker') as Broker<any>;
+    const list = broker.features[feature];
+    if (Array.isArray(list) && !list.includes(token)) throw new UnsupportedValueError(broker, feature, list);
+  };
+
+  /** 차트 질의를 공개 API 의 어휘로 읽고, 그 증권사 표에 있는 기간·단위인지 본다 */
+  const chartQuery = (c: Context<Env>, feature: 'chart' | 'index-chart'): ChartQuery => {
+    const periods = feature === 'chart' ? STOCK_CHART_PERIODS : INDEX_CHART_PERIODS;
+    const q = parseChartQuery(c.req.query(), periods, kstDate(now()), CHART_UNITS);
+    requireValue(c, feature, q.unit === null ? q.period : `${q.period}:${q.unit}`);
+    return q;
+  };
 
   api.get('/me', async (c) => {
     const u = c.get('user');
-    // 계좌번호는 키움에 묻는다. 키움이 거절해도 me 는 접속 토큰 확인용이라 200 으로 이유와 함께 답한다
+    const broker = c.get('broker');
+    const who = { name: u.name, mode: u.mode, permissions: u.permissions };
+    const brokerInfo = { broker: broker.id, brokerName: broker.name, features: broker.features };
+    // 계좌번호는 증권사에 묻는다. 증권사가 거절해도 me 는 접속 토큰 확인용이라 200 으로 이유와 함께 답한다.
+    // me 는 501 로 답하지 않는다: 계좌를 묻는 기능이 없는 증권사면 accounts 는 null
     const refused = c.get('keyRefused');
-    if (refused) return c.json({ name: u.name, mode: u.mode, permissions: u.permissions, accounts: null, accountsError: refused.message });
+    if (refused) return c.json({ ...who, accounts: null, accountsError: refused.message, ...brokerInfo });
+    const op = broker.ops.accountNumbers;
+    if (!op) return c.json({ ...who, accounts: null, ...brokerInfo });
     try {
-      const accounts = await accountNumbers(ctx(c));
-      return c.json({ name: u.name, mode: u.mode, permissions: u.permissions, accounts: accounts.length > 0 ? accounts : null });
+      const accounts = await op(ctx(c));
+      return c.json({ ...who, accounts: accounts.length > 0 ? accounts : null, ...brokerInfo });
     } catch (err) {
-      if (!(err instanceof KiwoomError)) throw err;
-      return c.json({ name: u.name, mode: u.mode, permissions: u.permissions, accounts: null, accountsError: err.message });
+      if (!(err instanceof BrokerError)) throw err;
+      return c.json({ ...who, accounts: null, accountsError: err.message, ...brokerInfo });
     }
   });
 
   // /stocks/:code 보다 먼저 둔다 ("search" 가 종목코드로 읽히지 않게)
   api.get('/stocks/search', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await searchStocks(ctx(c), stockList, parseSearchQuery(c.req.query('q'))));
+    const q = parseSearchQuery(c.req.query('q'));
+    const op = opOf(c, 'search', 'searchStocks');
+    return c.json(await op(ctx(c), q));
   });
 
   api.get('/stocks/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await stockInfo(ctx(c), parseCode(c.req.param('code'))));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'stock', 'stockInfo');
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/chart', async (c) => {
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const q = parseChartQuery(c.req.query(), STOCK_CHART_PERIODS, kstDate(now()));
-    return c.json(await stockChart(ctx(c), code, q));
+    const op = opOf(c, 'chart', 'stockChart');
+    return c.json(await op(ctx(c), code, chartQuery(c, 'chart')));
   });
 
   api.get('/stocks/:code/orderbook', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await orderbook(ctx(c), parseCode(c.req.param('code'))));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'orderbook', 'orderbook');
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/profile', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await stockProfile(ctx(c), parseCode(c.req.param('code'))));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'profile', 'stockProfile');
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/investors', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await stockInvestors(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'investors', 'stockInvestors');
+    return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/stocks/:code/investors/total', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await stockInvestorsTotal(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'investors-total', 'stockInvestorsTotal');
+    return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/stocks/:code/strength', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await strength(ctx(c), parseCode(c.req.param('code')), c.req.query()));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'strength', 'strength');
+    return c.json(await op(ctx(c), code, c.req.query()));
   });
 
   api.get('/stocks/:code/after-hours', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await afterHours(ctx(c), parseCode(c.req.param('code'))));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'after-hours', 'afterHours');
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/short', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await shortSelling(ctx(c), parseCode(c.req.param('code')), c.req.query(), now()));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'short', 'shortSelling');
+    return c.json(await op(ctx(c), code, c.req.query(), now()));
   });
 
   api.get('/stocks/:code/credit', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await credit(ctx(c), parseCode(c.req.param('code')), c.req.query(), kstDate(now())));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'credit', 'credit');
+    return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/market/investors', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await marketInvestors(ctx(c), c.req.query()));
+    const op = opOf(c, 'market-investors', 'marketInvestors');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/rankings/:kind', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await rankings(ctx(c), c.req.param('kind'), c.req.query()));
+    const op = opOf(c, 'rank', 'rankings');
+    const kind = c.req.param('kind');
+    requireValue(c, 'rank', kind.trim());
+    return c.json(await op(ctx(c), kind, c.req.query()));
   });
 
   api.get('/themes', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await themes(ctx(c), c.req.query()));
+    const op = opOf(c, 'themes', 'themes');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/themes/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await theme(ctx(c), parseThemeCode(c.req.param('code')), c.req.query()));
+    const op = opOf(c, 'themes', 'theme');
+    return c.json(await op(ctx(c), c.req.param('code'), c.req.query()));
   });
 
   api.get('/sectors', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await sectors(ctx(c), c.req.query()));
+    const op = opOf(c, 'sectors', 'sectors');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/sectors/investors', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await sectorInvestors(ctx(c), c.req.query()));
+    const op = opOf(c, 'sector-investors', 'sectorInvestors');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/sectors/:code/stocks', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await sectorStocks(ctx(c), parseSectorCode(c.req.param('code')), c.req.query()));
+    const op = opOf(c, 'sectors', 'sectorStocks');
+    return c.json(await op(ctx(c), c.req.param('code'), c.req.query()));
   });
 
   api.get('/etf/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await etf(ctx(c), parseCode(c.req.param('code')), c.req.query()));
+    const code = parseCode(c.req.param('code'));
+    const op = opOf(c, 'etf', 'etf');
+    return c.json(await op(ctx(c), code, c.req.query()));
   });
 
   api.get('/etfs', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await etfList(ctx(c), c.req.query()));
+    const op = opOf(c, 'etf', 'etfList');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/news', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await news(ctx(c), slowTrs, c.req.query()));
+    const op = opOf(c, 'news', 'news');
+    return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/news/:id', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await newsDetail(ctx(c), slowTrs, parseNewsId(c.req.param('id'))));
+    const op = opOf(c, 'news', 'newsDetail');
+    return c.json(await op(ctx(c), c.req.param('id')));
   });
 
   api.get('/index/:code', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await indexInfo(ctx(c), parseIndexCode(c.req.param('code'))));
+    const op = opOf(c, 'index', 'indexInfo');
+    const code = c.req.param('code');
+    requireValue(c, 'index', code.trim());
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/index/:code/chart', async (c) => {
     requirePermission(c.get('user'), 'info');
-    const code = parseIndexCode(c.req.param('code'));
-    const q = parseChartQuery(c.req.query(), INDEX_CHART_PERIODS, kstDate(now()));
-    return c.json(await indexChart(ctx(c), code, q));
+    const op = opOf(c, 'index-chart', 'indexChart');
+    const code = c.req.param('code');
+    requireValue(c, 'index', code.trim());
+    return c.json(await op(ctx(c), code, chartQuery(c, 'index-chart')));
   });
 
   api.get('/balance', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    return c.json(await balance(ctx(c)));
+    const op = opOf(c, 'balance', 'balance');
+    return c.json(await op(ctx(c)));
   });
 
   api.get('/cash', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    return c.json(await cash(ctx(c)));
+    const op = opOf(c, 'cash', 'cash');
+    return c.json(await op(ctx(c)));
   });
 
   api.get('/history', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    return c.json(await history(ctx(c), c.req.query(), kstDate(now())));
+    const op = opOf(c, 'history', 'history');
+    return c.json(await op(ctx(c), c.req.query(), kstDate(now())));
   });
 
   api.get('/pnl', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    const code = c.req.query('code');
-    return c.json(await realizedPnl(ctx(c), c.req.query(), kstDate(now()), code ? parseCode(code) : null));
+    const raw = c.req.query('code');
+    const code = raw ? parseCode(raw) : null;
+    const op = opOf(c, 'pnl', 'realizedPnl');
+    return c.json(await op(ctx(c), c.req.query(), kstDate(now()), code));
   });
 
   api.get('/pnl/today', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    return c.json(await todayPnl(ctx(c), parseCode(c.req.query('code') ?? '')));
+    const code = parseCode(c.req.query('code') ?? '');
+    const op = opOf(c, 'pnl', 'todayPnl');
+    return c.json(await op(ctx(c), code));
   });
 
   api.get('/journal', async (c) => {
     requirePermission(c.get('user'), 'balance');
-    return c.json(await journal(ctx(c), c.req.query(), kstDate(now())));
+    const op = opOf(c, 'journal', 'journal');
+    return c.json(await op(ctx(c), c.req.query(), kstDate(now())));
   });
 
   // 주문 내역·상태는 잔고·매수·매도 중 하나만 있어도 본다. 고정 경로를 /orders/:orderNo 보다 먼저 둔다
@@ -473,36 +525,48 @@ export function createApp(deps: Deps) {
 
   api.get('/orders/open', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
-    return c.json(await openOrders(ctx(c)));
+    const op = opOf(c, 'orders', 'openOrders');
+    return c.json(await op(ctx(c)));
   });
 
   // 날짜가 없거나 오늘이면 오늘 체결(ka10076), 지난 날짜면 그날의 체결 하나하나(kt00009)
   api.get('/orders/filled', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
     const date = dateParam(c.req.query('date'), 'date');
-    return c.json(date === null || date === kstDate(now()) ? await filledOrders(ctx(c)) : await fillsOn(ctx(c), date));
+    if (date === null || date === kstDate(now())) {
+      const op = opOf(c, 'orders', 'filledOrders');
+      return c.json(await op(ctx(c)));
+    }
+    const op = opOf(c, 'orders', 'fillsOn');
+    return c.json(await op(ctx(c), date));
   });
 
   api.get('/orders/available', async (c) => {
     const q = parseAvailable(c.req.query());
     requirePermission(c.get('user'), q.side);
-    return c.json(await available(ctx(c), q));
+    const op = opOf(c, 'available', 'available');
+    return c.json(await op(ctx(c), q));
   });
 
   for (const side of ['buy', 'sell'] as const) {
     api.post(`/orders/${side}`, async (c) => {
       requirePermission(c.get('user'), side);
       const order = parseOrder(await c.req.json().catch(() => null));
-      const r = await placeOrder(ctx(c), side, order, orderTools, c.get('arrivedAt'));
+      opOf(c, 'order', 'beginOrder'); // 없으면 미리보기 전에 501
+      requireValue(c, 'order', order.type);
+      // 미리보기·이중 주문 막기·기록·한 번만 보내기는 증권사와 상관없이 여기서 (증권사는 보내기와 체결 확인만)
+      const r = await placeOrder(c.get('broker'), ctx(c), side, order, orderTools, c.get('arrivedAt'));
       return c.json(r.body, r.status);
     });
   }
 
+  // 취소·정정·예약 본문에는 증권사 형식의 값(주문번호 등)이 있어 증권사가 읽는다
   for (const action of ['cancel', 'modify'] as const) {
     api.post(`/orders/${action}`, async (c) => {
       requireAnyPermission(c.get('user'), ['buy', 'sell']);
-      const input = parseAmend(action, await c.req.json().catch(() => null));
-      const r = await amendOrder(ctx(c), action, input, orderTools);
+      const body: unknown = await c.req.json().catch(() => null);
+      const op = opOf(c, 'amend', 'amendOrder');
+      const r = await op(ctx(c), action, body);
       return c.json(r.body, r.status);
     });
   }
@@ -510,44 +574,53 @@ export function createApp(deps: Deps) {
   // 예약주문: 조회는 다른 주문 조회처럼 잔고·매수·매도 중 하나, 예약 매수·매도는 매수·매도 권한, 예약 취소는 둘 중 하나
   api.get('/reservations', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
-    return c.json(await reservations(ctx(c), slowTrs, dateParam(c.req.query('date'), 'date'), kstDate(now()), dateParam(c.req.query('registered'), 'registered')));
+    const date = dateParam(c.req.query('date'), 'date');
+    const registered = dateParam(c.req.query('registered'), 'registered');
+    const op = opOf(c, 'reservations', 'reservations');
+    return c.json(await op(ctx(c), date, kstDate(now()), registered));
   });
 
   for (const side of ['buy', 'sell'] as const) {
     api.post(`/reservations/${side}`, async (c) => {
       requirePermission(c.get('user'), side);
-      const order = parseReservation(await c.req.json().catch(() => null));
-      const r = await placeReservation(ctx(c), side, order, orderTools);
+      const body: unknown = await c.req.json().catch(() => null);
+      const op = opOf(c, 'reservations', 'placeReservation');
+      const r = await op(ctx(c), side, body);
       return c.json(r.body, r.status);
     });
   }
 
   api.post('/reservations/cancel', async (c) => {
     requireAnyPermission(c.get('user'), ['buy', 'sell']);
-    const input = parseReserveCancel(await c.req.json().catch(() => null));
-    const r = await cancelReservation(ctx(c), input, orderTools, slowTrs);
+    const body: unknown = await c.req.json().catch(() => null);
+    const op = opOf(c, 'reservations', 'cancelReservation');
+    const r = await op(ctx(c), body);
     return c.json(r.body, r.status);
   });
 
+  // 주문번호가 증권사 형식이라 종목코드와 함께 그대로 넘긴다 (주문번호 오류가 먼저)
   api.get('/orders/:orderNo', async (c) => {
     requireAnyPermission(c.get('user'), ORDER_VIEW);
-    const orderNo = parseOrderNo(c.req.param('orderNo'));
-    return c.json(await orderStatus(ctx(c), orderNo, parseCode(c.req.query('code') ?? '')));
+    const op = opOf(c, 'orders', 'orderStatus');
+    return c.json(await op(ctx(c), c.req.param('orderNo'), c.req.query('code') ?? ''));
   });
 
   api.get('/conditions', async (c) => {
     requirePermission(c.get('user'), 'condition');
-    return c.json(await conditionList(ctx(c)));
+    const op = opOf(c, 'conditions', 'conditionList');
+    return c.json(await op(ctx(c)));
   });
 
   api.post('/conditions/:seq/search', async (c) => {
     requirePermission(c.get('user'), 'condition');
-    return c.json(await conditionSearch(ctx(c), parseSeq(c.req.param('seq')), conditionMemory));
+    const op = opOf(c, 'conditions', 'conditionSearch');
+    return c.json(await op(ctx(c), c.req.param('seq')));
   });
 
   api.get('/probe/realtime', async (c) => {
     requirePermission(c.get('user'), 'info');
-    return c.json(await realtimeProbe(ctx(c), deps.probeWaitMs ?? 3000));
+    const op = opOf(c, 'probe', 'realtimeProbe');
+    return c.json(await op(ctx(c)));
   });
 
   app.route('/api', api);
@@ -557,7 +630,13 @@ export function createApp(deps: Deps) {
   app.onError((err, c) => {
     if (err instanceof AuthError) return c.json({ error: err.message }, err.status);
     if (err instanceof InputError) return c.json({ error: err.message }, 400);
-    if (err instanceof KiwoomError) return c.json({ error: err.message, kiwoomCode: err.returnCode }, 502);
+    if (err instanceof UnsupportedError) {
+      return c.json({ error: err.message, code: 'NOT_SUPPORTED', broker: err.broker.id, feature: err.feature }, 501);
+    }
+    if (err instanceof UnsupportedValueError) {
+      return c.json({ error: err.message, code: 'NOT_SUPPORTED', broker: err.broker.id, feature: err.feature, allowed: err.allowed }, 400);
+    }
+    if (err instanceof BrokerError) return c.json(err.body(), 502);
     // 요청 헤더·본문은 찍지 않는다 (키가 들어 있음). 주소 대신 라우트 패턴, 메시지 대신 오류 이름만
     // (주소와 오류 메시지에 링크 토큰이 들어 있을 수 있다)
     console.error(`[app] ${c.req.method} ${routePath(c)} ${err.name}`);

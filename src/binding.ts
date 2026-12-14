@@ -6,29 +6,29 @@
  * 단일 프로세스 전제: 마지막 await 뒤 한 동기 블록에서 다시 보고 쓴다.
  */
 
-import { AuthError, checkUser, KEY_TAKEN_MESSAGE, keyFingerprint, NO_TOKEN_MESSAGE, type KiwoomCreds } from './auth.ts';
-import type { KiwoomClient } from './kiwoom/client.ts';
+import { AuthError, checkUser, KEY_TAKEN_MESSAGE, NO_TOKEN_MESSAGE } from './auth.ts';
+import type { Broker, Brokers } from './brokers/types.ts';
 import type { Store, User } from './store.ts';
 
 export interface BindDeps {
   store: Store;
-  client: KiwoomClient;
+  brokers: Brokers;
 }
 
 /**
  * 요청 처리 전에 키를 묶는다. 막아야 하면 던진다 (그러면 처리하지 않는다).
- * 여기서 나가는 KiwoomError 는 키 증명의 것뿐이다 (app.ts 의 GET /me 가 그것만 받아 이유를 보여 준다).
+ * 여기서 나가는 BrokerError 는 키 증명의 것뿐이다 (app.ts 의 GET /me 가 그것만 받아 이유를 보여 준다).
  */
-export async function ensureBound(d: BindDeps, user: User, creds: KiwoomCreds): Promise<void> {
+export async function ensureBound<C>(d: BindDeps, user: User, broker: Broker<C>, creds: C): Promise<void> {
   if (user.keyPin !== null) return;
-  const { store, client } = d;
-  const fingerprint = keyFingerprint(creds.appKey);
+  const { store } = d;
+  const fingerprint = broker.fingerprint(creds);
   const tokenHash = user.tokenHash;
-  await client.token(user.id, user.mode, creds);
+  await broker.prove(user, creds);
 
   // 마지막 await 뒤: 다시 보고 이 블록에서 쓴다
   const me = current(store, user.id, tokenHash, fingerprint);
-  if (store.keyHeldByOther(fingerprint, me.id)) throw new AuthError(403, KEY_TAKEN_MESSAGE);
+  if (store.keyHeldByOther(fingerprint, me.id, me.broker)) throw new AuthError(403, KEY_TAKEN_MESSAGE);
   if (me.keyPin === null) store.updateUser(me.id, { keyPin: fingerprint });
 }
 

@@ -4,11 +4,11 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type Permission } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent } from './helpers.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
 
 const APP_KEY = 'APPKEY-SECRET-LOOKING-123';
 const SECRET = 'SECRETKEY-VERY-PRIVATE-456';
@@ -20,8 +20,9 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'c
   const fake = new FakeKiwoom();
   const client = new KiwoomClient(ENDPOINTS, fake.fetch);
   const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
+  const brokers = kiwoomOnly({ client, fillCheckWaitsMs: [0, 0, 0] });
   const app = createApp({
-    store, client, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' }, fillCheckWaitsMs: [0, 0, 0],
+    store, brokers, orderLog, admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
   });
   const user = store.createUser({ name: '홍길동', mode: 'mock', permissions });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
@@ -31,15 +32,15 @@ function setup(permissions: Permission[] = ['info', 'balance', 'buy', 'sell', 'c
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
     app.request(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { dir, store, fake, app, user, token, get, post, orderLog };
+  return { dir, store, fake, app, user, token, get, post, orderLog, features: brokers.kiwoom!.features };
 }
 
 test('GET /api/me returns the caller\'s name, mode, permissions and account number (ka00001)', async () => {
-  const { get, app, fake } = setup(['info']);
+  const { get, app, fake, features } = setup(['info']);
   fake.reply('/api/dostk/acnt', { body: { return_code: 0, return_msg: '', acctNo: '5012345678' } });
   const r = await get('/api/me');
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'], accounts: ['5012345678'] });
+  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'], accounts: ['5012345678'], broker: 'kiwoom', brokerName: '키움증권', features });
   const sent = fake.apiCalls()[0];
   assert.equal(sent.headers['api-id'], 'ka00001');
   assert.deepEqual(sent.body, {});

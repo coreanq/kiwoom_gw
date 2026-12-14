@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { Mode } from './store.ts';
+import type { BrokerId, Mode } from './store.ts';
 
 /** market 시장가, limit 지정가, limit-ioc 지정가(IOC), best 최유리지정가, best-ioc 최유리지정가(IOC) */
 export type OrderType = 'market' | 'limit' | 'limit-ioc' | 'best' | 'best-ioc';
@@ -16,6 +16,8 @@ export interface OrderEntry {
   /** 사용자의 메일. 메일이 없는 사용자(배포 전 사용자)는 null. 예전 기록 줄에는 이 필드가 없다 */
   email: string | null;
   mode: Mode;
+  /** 주문을 보낸 증권사. 이제 쓰는 줄에는 늘 있고, 예전 기록 줄에는 없다 (그때는 모두 키움) */
+  broker?: BrokerId;
   /**
    * buy 매수, sell 매도, cancel 취소, modify 정정, reserve-buy 예약매수, reserve-sell 예약매도, reserve-cancel 예약취소
    * (예전 기록에는 buy, sell 만 있음)

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { OrderEntry } from './audit.ts';
 import { CONNECTOR_NAME, CREDENTIAL_ENV, KIWOOM_PORTAL, QR_IMAGE_NORMAL_PATH, QR_IMAGE_PATH } from './guide.ts';
 import { consentIsCurrent, NOTICE_ITEMS } from './notice.ts';
-import { ORDER_TYPES } from './operations.ts';
+import { ORDER_TYPES } from './brokers/kiwoom/operations.ts';
 import { PERMISSIONS, type Consent, type Permission, type User, type UserStatus } from './store.ts';
 
 export const PERMISSION_LABELS: Record<Permission, string> = {

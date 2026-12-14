@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, sha256, type Application, type ApplicationInput, type User } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp, type Deps } from '../src/app.ts';
 import { Mailer, type MailMessage, type SendFn } from '../src/mailer.ts';
@@ -12,7 +12,7 @@ import { MAIL_OUTCOME_LABELS, type AdminMailOutcome } from '../src/admin-pages.t
 import { purgeAndNotify } from '../src/link-mail.ts';
 import { NOTICE_ITEMS, NOTICE_VERSION } from '../src/notice.ts';
 import { esc } from '../src/pages.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 const CONTACT = 'help@example.com';
@@ -59,10 +59,11 @@ function setup(o: Opts = {}) {
     return { ok: true, status: 200 };
   };
   const mailer = new Mailer({ file: join(dir, 'mail.json'), send, now, budget: { confirm: 50, recover: 20, admin: 30, monthly: 2700, ...o.budget } });
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const deps: Deps = {
     store,
-    client: new KiwoomClient(ENDPOINTS, new FakeKiwoom().fetch),
-    orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, new FakeKiwoom().fetch), now }),
+    orderLog,
     admin: { verify: async (jwt) => (jwt === 'good' ? 'boss@example.com' : null) },
     site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
     now,

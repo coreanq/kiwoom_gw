@@ -4,12 +4,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, sha256 } from '../src/store.ts';
-import { KiwoomClient } from '../src/kiwoom/client.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { keyFingerprint } from '../src/auth.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
 import { CONSENT_REQUIRED_MESSAGE } from '../src/consent.ts';
-import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
+import { ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 function tempFile(): string {
   return join(mkdtempSync(join(tmpdir(), 'kb-store-mig-')), 'users.json');
@@ -18,7 +18,7 @@ function tempFile(): string {
 const NOW = Date.parse('2026-12-10T00:00:00Z');
 
 /** 지금 빌드가 저장하는 사용자 필드 (정렬) */
-const USER_KEYS = ['consent', 'createdAt', 'email', 'id', 'keyPin', 'lastUsedAt', 'mode', 'name', 'permissions', 'status', 'tokenHash'];
+const USER_KEYS = ['broker', 'consent', 'createdAt', 'email', 'id', 'keyPin', 'lastUsedAt', 'mode', 'name', 'permissions', 'status', 'tokenHash'];
 
 /** 2026-12-10 배포본의 users.json 모양 (email·consent·links 등이 아직 없음) */
 function oldShape() {
@@ -129,8 +129,9 @@ test('a 2026-12-10 users.json loads, and its users are refused for missing conse
   writeFileSync(file, JSON.stringify(shape));
   const store = new Store(file, () => NOW);
   const fake = new FakeKiwoom();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, fake.fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch) }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
   });
   const r = await app.request('/api/me', { headers: { authorization: 'Bearer kgw_token_one.KEY-ONE.SECRET-ONE' } });
@@ -153,8 +154,9 @@ test('a link of a kind this build no longer has is dropped on load, and its toke
   assert.equal(store.peekLink('consent-token')?.kind, 'consent', 'current kinds stay');
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).links.map((l: { kind: string }) => l.kind), ['consent'], 'saved without it');
 
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
   const app = createApp({
-    store, client: new KiwoomClient(ENDPOINTS, new FakeKiwoom().fetch), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, new FakeKiwoom().fetch), now: () => NOW }), orderLog,
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' }, now: () => NOW,
   });
   const r = await app.request('/l/old-kind-token');
@@ -176,4 +178,65 @@ test('a missing store file starts empty', () => {
   const s = new Store(tempFile());
   assert.deepEqual(s.listUsers(), []);
   assert.deepEqual(s.listApplications(), []);
+});
+
+test('a users.json written before the broker field reads every user and application as kiwoom, other fields unchanged', () => {
+  const file = tempFile();
+  const consent = { version: '2026-12-11', at: '2026-12-11T00:00:00.000Z' };
+  const user = {
+    id: 'u-now', name: '지금 모양', mode: 'mock', permissions: ['info', 'balance'], status: 'active',
+    tokenHash: sha256('kgw_token_now'), keyPin: 'pin-now', createdAt: '2026-12-11T00:00:00.000Z', lastUsedAt: null,
+    email: 'now@example.com', consent,
+  };
+  const application = {
+    id: 'a-now', email: 'wait@example.com', name: '대기', mode: 'real', permissions: ['info'], reason: '연습',
+    consent, state: 'pending', createdAt: '2026-12-11T00:00:00.000Z', confirmedAt: '2026-12-11T01:00:00.000Z',
+  };
+  writeFileSync(file, JSON.stringify({ users: [user], applications: [application], links: [], invites: [], meta: { applyOpen: true } }));
+
+  const s = new Store(file, () => NOW);
+  const { broker, ...rest } = s.getUser('u-now')!;
+  assert.equal(broker, 'kiwoom');
+  assert.deepEqual(rest, user);
+  const { broker: appBroker, ...appRest } = s.listApplications()[0]!;
+  assert.equal(appBroker, 'kiwoom');
+  assert.deepEqual(appRest, application);
+
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(onDisk.users[0].broker, 'kiwoom', 'saved with it');
+  assert.equal(onDisk.applications[0].broker, 'kiwoom', 'saved with it');
+  new Store(file, () => NOW);
+  assert.equal(readFileSync(file, 'utf8'), JSON.stringify(onDisk, null, 2), 'a second load must not rewrite');
+});
+
+test('a stored broker value of toss is kept, and an unknown value reads as kiwoom', () => {
+  const file = tempFile();
+  const consent = { version: '2026-12-11', at: '2026-12-11T00:00:00.000Z' };
+  const user = (id: string, broker: unknown) => ({
+    id, name: id, mode: 'mock', permissions: ['info'], status: 'active', tokenHash: null, keyPin: null,
+    createdAt: '2026-12-11T00:00:00.000Z', lastUsedAt: null, email: null, consent, broker,
+  });
+  const application = (id: string, broker: unknown) => ({
+    id, email: `${id}@example.com`, name: id, mode: 'mock', permissions: ['info'], reason: '연습', consent,
+    state: 'pending', createdAt: '2026-12-11T00:00:00.000Z', confirmedAt: '2026-12-11T01:00:00.000Z', broker,
+  });
+  writeFileSync(file, JSON.stringify({
+    users: [user('u-toss', 'toss'), user('u-kiwoom', 'kiwoom'), user('u-odd', 'nope'), user('u-null', null)],
+    applications: [application('a-toss', 'toss'), application('a-odd', 'nope'), application('a-num', 7)],
+    links: [], invites: [], meta: { applyOpen: false },
+  }));
+
+  const s = new Store(file, () => NOW);
+  assert.deepEqual(s.listUsers().map((u) => [u.id, u.broker]), [['u-toss', 'toss'], ['u-kiwoom', 'kiwoom'], ['u-odd', 'kiwoom'], ['u-null', 'kiwoom']]);
+  assert.deepEqual(s.listApplications().map((a) => [a.id, a.broker]), [['a-toss', 'toss'], ['a-odd', 'kiwoom'], ['a-num', 'kiwoom']]);
+
+  const onDisk = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(onDisk.users.map((u: { broker: string }) => u.broker), ['toss', 'kiwoom', 'kiwoom', 'kiwoom'], 'the unknown value is rewritten');
+  assert.deepEqual(onDisk.applications.map((a: { broker: string }) => a.broker), ['toss', 'kiwoom', 'kiwoom']);
+});
+
+test('a malformed entry in applications does not stop the store from loading', () => {
+  const file = tempFile();
+  writeFileSync(file, JSON.stringify({ users: [], applications: [null, 5], links: [], invites: [], meta: { applyOpen: false } }));
+  assert.doesNotThrow(() => new Store(file, () => NOW));
 });
