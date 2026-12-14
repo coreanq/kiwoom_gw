@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../src/store.ts';
-import { authenticate, AuthError } from '../src/auth.ts';
+import { authenticate, AuthError, KEY_FORMAT_MESSAGE } from '../src/auth.ts';
 import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
 import { ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
@@ -84,4 +84,22 @@ test('clearing the pin lets the user bind a new Kiwoom key', () => {
   store.updateUser(user.id, { keyPin: keyFingerprint('APPKEY-1') });
   store.updateUser(user.id, { keyPin: null });
   assert.equal(status(() => authenticate(store, brokers, cred('NEWKEY'))), 200);
+});
+
+test('a kiwoom key with four parts and a known token answers 400 with the key format message', () => {
+  const { store, brokers, token } = setup();
+  const h = new Headers({ authorization: `Bearer ${token}.APPKEY-1.SECRET-1.EXTRA` });
+  assert.throws(() => authenticate(store, brokers, h), (e) => e instanceof AuthError && e.status === 400 && e.message === KEY_FORMAT_MESSAGE);
+});
+
+test('a key with an empty part answers 400 before the user lookup', () => {
+  const { store, brokers } = setup();
+  const h = new Headers({ authorization: 'Bearer kgw_wrong..SECRET-1' });
+  assert.equal(status(() => authenticate(store, brokers, h)), 400);
+});
+
+test('a key with four parts and an unknown token answers 401', () => {
+  const { store, brokers } = setup();
+  const h = new Headers({ authorization: 'Bearer kgw_wrong.APPKEY-1.SECRET-1.EXTRA' });
+  assert.equal(status(() => authenticate(store, brokers, h)), 401);
 });

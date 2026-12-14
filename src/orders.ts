@@ -1,8 +1,8 @@
 /**
- * 어느 증권사도 건너뛸 수 없는 매수·매도 흐름: 미리보기(confirm 없으면 보내지 않음), 10초 안 같은 주문 막기, 주문 기록,
- * 한 번만 보내기(거절·알 수 없음 가르기). 증권사는 보내기와 체결 확인만 한다 (Ops.beginOrder 의 세션).
- * 취소·정정·예약 주문은 아직 여기를 거치지 않는다: 미리보기와 기록을 증권사 쪽(amendOrder, placeReservation,
- * cancelReservation)이 하고 sendOnce 만 함께 쓴다. 두 번째 증권사를 붙이기 전에 이것도 여기로 옮긴다.
+ * 어느 증권사도 건너뛸 수 없는 주문 흐름. 주문 요청 여섯 가지(매수·매도·취소·정정·예약·예약 취소)가 모두 이 파일을 거친다:
+ * 미리보기(confirm 없으면 보내지 않음), 10초 안 같은 주문 막기, 주문 기록, 한 번만 보내기(거절·알 수 없음 가르기).
+ * 매수·매도(placeOrder): 증권사는 보내기와 체결 확인만 한다 (Ops.beginOrder 의 세션).
+ * 취소·정정·예약·예약 취소(runPrepared): 증권사는 본문을 읽어 PreparedOrder 로 설명만 하고, 보낼지는 여기서 정한다.
  */
 
 import type { OrderEntry, OrderLog } from './audit.ts';
@@ -10,7 +10,7 @@ import { BrokerError, type Broker, type OpCtx } from './brokers/types.ts';
 import { ORDER_TYPE_INFO, type OrderInput } from './input.ts';
 import type { BrokerId } from './store.ts';
 
-/** 주문 기능이 앱 하나에서 함께 쓰는 것 (createApp 이 만들고 모든 증권사가 함께 쓴다) */
+/** 주문 기능이 앱 하나에서 함께 쓰는 것 (createApp 이 만들고 이 파일만 쓴다. 증권사에는 주지 않는다) */
 export interface OrderTools {
   log: OrderLog;
   now: () => number;
@@ -36,6 +36,68 @@ export function isDuplicate(tools: OrderTools, key: string): boolean {
   return false;
 }
 
+/** 던져진 값의 글. 읽다가 던지거나(Object.create(null) 등) 글이 아니면 null */
+function textOf(e: unknown): string | null {
+  try {
+    const text = e instanceof Error ? e.message : String(e);
+    return typeof text === 'string' ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 던져진 값 → 기록·답에 쓸 글. 글로 읽을 수 없으면 정해진 글 */
+function errorText(e: unknown): string {
+  return textOf(e) ?? '알 수 없는 오류';
+}
+
+/** 증권사가 거절한다고 답했으면 그 글, 아니면 null. refused 나 글을 읽을 수 없으면 거절로 보지 않는다 (접수 여부를 모른다) */
+function refusalText(e: unknown): string | null {
+  try {
+    return e instanceof BrokerError && e.refused ? textOf(e) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** o 에서 keys 를 뺀 복사본 (증권사 값이 공통 코드가 정하는 칸을 덮어쓰지 못하게). 남은 칸의 순서는 그대로 */
+function without<T extends object, K extends string>(o: T, keys: readonly K[]): Omit<T, K> {
+  const copy = { ...o } as Record<string, unknown>;
+  for (const k of keys) delete copy[k];
+  return copy as Omit<T, K>;
+}
+
+/**
+ * JSON 으로 썼다가 다시 읽은 사본. 기록·답은 이 사본만 쓴다 (다시 쓸 때 던지거나 다른 값이 나오지 않게: getter·toJSON 은 여기서 한 번만 돈다).
+ * JSON 으로 쓸 수 없으면(BigInt, 던지는 getter 등) 던진다. undefined 는 그대로 둔다 (JSON 에서 빠지는 값)
+ */
+function jsonCopy<T>(value: T): T {
+  const text = JSON.stringify(value);
+  return (text === undefined ? undefined : JSON.parse(text)) as T;
+}
+
+/** 보내기 전에: 어느 결과로 끝나도 기록·답에 쓸 값의 JSON 사본. 쓸 수 없으면 보내지도 기록하지도 않고 던진다 (500) */
+function beforeSend<T>(values: T): T {
+  try {
+    return jsonCopy(values);
+  } catch {
+    throw new Error('기록하거나 답할 수 없는 주문 값이라 보내지 않았습니다');
+  }
+}
+
+/** JSON 사본이 객체면 그 칸들, 아니면 빈 칸 (답에 펼칠 증권사 칸) */
+function fieldsOf(copy: unknown): Record<string, unknown> {
+  return copy !== null && typeof copy === 'object' && !Array.isArray(copy) ? (copy as Record<string, unknown>) : {};
+}
+
+// 아래 칸은 증권사 값의 JSON 사본을 만든 뒤에 뺀다 (먼저 빼면 남은 toJSON 이 뺀 칸을 되살리거나 답 전체를 바꾼다)
+/** 미리보기 답에서 증권사 칸이 쓰지 못하는 칸 (보낸 결과처럼 보이게 하지 못한다. 미리보기에는 주문번호가 없다) */
+const PREVIEW_OWN = ['preview', 'order', 'ok', 'outcome', 'error', 'fill', 'orderNo', 'notice'] as const;
+/** 접수 답에서 증권사 회신(Sent.reply)이 쓰지 못하는 칸 */
+const REPLY_OWN = ['ok', 'outcome', 'message', 'order', 'preview', 'error', 'fill', 'notice'] as const;
+
+const RECEIPT_UNREADABLE_MSG = '접수됐지만 증권사 응답을 읽지 못해 번호를 알 수 없습니다. 다시 보내지 말고 내역에서 먼저 확인하세요.';
+
 /** 기록 한 줄에서 결과 말고 나머지. 증권사(broker)는 꼭 넣는다 */
 export type LogBase = Omit<OrderEntry, 'outcome' | 'orderNo' | 'message' | 'broker'> & { broker: BrokerId };
 
@@ -46,22 +108,52 @@ export interface Sent<R> {
   message: string;
 }
 
-/** 주문 요청을 한 번만 보내고 결과를 기록한다. 실패해도 다시 보내지 않는다 */
-export async function sendOnce<S, R>(send: () => Promise<Sent<R>>, base: LogBase, summary: S, log: OrderLog, unknownMsg: string) {
+/**
+ * 주문 요청을 한 번만 보내고 결과를 한 줄 기록한다. 실패해도 다시 보내지 않는다.
+ * base·summary·unknownMsg 는 beforeSend 를 거친 값이다 (기록·답을 쓰다가 던지지 않는다).
+ * try 안에는 send 만 둔다. send 가 끝나면(resolve) 결과는 접수이고 그 뒤 무엇을 읽어도 바뀌지 않는다:
+ * read 로 꺼낸 접수 응답을 읽을 수 없거나 JSON 이 아니면 번호 null·정해진 메시지로, 회신(reply)이 그러면 회신 칸 없이 기록·답한다.
+ * 증권사의 접수 응답은 공통 칸(ok, outcome, message, order, 기록의 사용자·증권사 등)을 덮어쓰지 못한다
+ */
+export async function sendOnce<T, S>(
+  send: () => Promise<T>, read: (r: T) => Sent<object>, base: LogBase, summary: S, log: OrderLog, unknownMsg: string,
+) {
+  let r: T;
   try {
-    const r = await send();
-    const message = r.message;
-    log.append({ ...base, outcome: 'accepted', ...r.log, message });
-    return { status: 200 as const, body: { ok: true as const, outcome: 'accepted' as const, ...r.reply, message, order: summary } };
+    r = await send();
   } catch (e) {
-    // 증권사가 거절한다고 답한 경우만 "거절". 그 밖(시간 초과·네트워크·5xx)은 접수 여부를 모른다
-    if (e instanceof BrokerError && e.refused) {
-      log.append({ ...base, outcome: 'rejected', orderNo: null, message: e.message });
-      return { status: 502 as const, body: { ok: false as const, outcome: 'rejected' as const, error: e.message, order: summary } };
+    // 증권사가 거절한다고 답한 경우만 "거절". 그 밖(시간 초과·네트워크·5xx·읽을 수 없는 오류)은 접수 여부를 모른다
+    const refusal = refusalText(e);
+    if (refusal !== null) {
+      log.append({ ...base, outcome: 'rejected', orderNo: null, message: refusal });
+      return { status: 502 as const, body: { ok: false as const, outcome: 'rejected' as const, error: refusal, order: summary } };
     }
-    log.append({ ...base, outcome: 'unknown', orderNo: null, message: e instanceof Error ? e.message : String(e) });
+    log.append({ ...base, outcome: 'unknown', orderNo: null, message: errorText(e) });
     return { status: 504 as const, body: { ok: false as const, outcome: 'unknown' as const, error: unknownMsg, order: summary } };
   }
+  // 여기부터 접수. 증권사 값은 지켜서 읽는다
+  let sent: Sent<object> | undefined;
+  try {
+    sent = read(r);
+  } catch {
+    // 읽지 못함: 아래에서 번호 없이 접수
+  }
+  // 기록에는 주문번호와 (요청에 없던) 등록일, 메시지만 받는다
+  let receipt: Pick<OrderEntry, 'orderNo' | 'registeredDate' | 'message'> = { orderNo: null, message: RECEIPT_UNREADABLE_MSG };
+  try {
+    const { orderNo, registeredDate } = sent!.log;
+    receipt = jsonCopy({ orderNo, ...(registeredDate === undefined || base.registeredDate !== undefined ? {} : { registeredDate }), message: sent!.message });
+  } catch {
+    // 번호 없이 접수
+  }
+  let reply: Record<string, unknown> = {};
+  try {
+    reply = without(fieldsOf(jsonCopy(sent!.reply)), REPLY_OWN);
+  } catch {
+    // 회신 칸 없이 접수
+  }
+  log.append({ ...base, outcome: 'accepted', ...receipt });
+  return { status: 200 as const, body: { ok: true as const, outcome: 'accepted' as const, ...reply, message: receipt.message, order: summary } };
 }
 
 /**
@@ -84,10 +176,6 @@ export async function placeOrder<C>(
     };
   }
 
-  if (isDuplicate(tools, [ctx.user.id, side, order.code, order.qty, order.type, order.price ?? ''].join('|'))) {
-    return { status: 409 as const, body: { ok: false, error: duplicateMessage(port.shortName), order: summary } };
-  }
-
   const base: LogBase = {
     at: new Date().toISOString(),
     userId: ctx.user.id,
@@ -101,19 +189,94 @@ export async function placeOrder<C>(
     type: order.type,
     price: order.price,
   };
+  const checked = beforeSend({ base, summary, unknownMessage: unknownMessage(port.shortName) });
+
+  if (isDuplicate(tools, [port.id, ctx.user.id, side, order.code, order.qty, order.type, order.price ?? ''].join('|'))) {
+    return { status: 409 as const, body: { ok: false, error: duplicateMessage(port.shortName), order: summary } };
+  }
+
   // 증권사 쪽 준비(실시간 체결 등록 등)는 보내기 전에
   const session = await port.ops.beginOrder!(ctx, side, order);
   try {
-    // 여기서 한 번만 보낸다. 아래 어느 길로도 다시 보내지 않는다
-    const sent = await sendOnce(async () => {
-      const { orderNo, message } = await session.send();
-      return { log: { orderNo }, reply: { orderNo }, message };
-    }, base, summary, tools.log, unknownMessage(port.shortName));
+    // 여기서 한 번만 보낸다 (세션의 메서드로). 아래 어느 길로도 다시 보내지 않는다
+    const sent = await sendOnce(
+      () => session.send(),
+      (r) => ({ log: { orderNo: r.orderNo }, reply: { orderNo: r.orderNo }, message: r.message }),
+      checked.base, checked.summary, tools.log, checked.unknownMessage,
+    );
     if (sent.status !== 200) return sent;
-    // 접수 기록을 남긴 뒤에 확인한다
-    const fill = await session.fill(sent.body.orderNo, arrivedAt);
+    // 접수 기록을 남긴 뒤에 확인한다. 확인이 던지거나 JSON 으로 답할 수 없는 값을 줘도 주문은 접수됐으니 답은 그대로 접수
+    let fill: unknown;
+    try {
+      const orderNo = (sent.body as Record<string, unknown>).orderNo;
+      fill = jsonCopy(await session.fill(typeof orderNo === 'string' ? orderNo : null, arrivedAt));
+    } catch (e) {
+      fill = { status: 'unknown', error: errorText(e) };
+    }
     return { status: sent.status, body: { ...sent.body, fill } };
   } finally {
-    session.close();
+    // 닫기가 던져도, 거절되는 promise 를 돌려줘도(async close) 답은 바꾸지 않고 처리되지 않은 거절로 남기지 않는다
+    try {
+      const closed = session.close() as unknown as PromiseLike<unknown> | null | undefined;
+      if (typeof closed?.then === 'function') closed.then(undefined, () => {});
+    } catch {
+      // 무시
+    }
   }
+}
+
+/**
+ * 증권사가 읽은 주문 요청 하나 (취소·정정·예약·예약 취소). 만들기만으로는 아무것도 보내지 않는다.
+ * confirm 은 여기 없다: 보낼지는 라우트가 본문에서 직접 읽은 confirm 으로 runPrepared 가 정한다
+ */
+export interface PreparedOrder<S extends object = object, R extends object = object> {
+  /** 모든 답의 order 칸 */
+  summary: S;
+  /**
+   * 미리보기 답에서 order 뒤에 오는 칸들 (증권사가 정한 순서 그대로). 조회만 한다.
+   * preview·order 와 보낸 결과의 칸(ok·outcome·error·fill·orderNo)은 쓰지 못한다
+   */
+  preview: () => Record<string, unknown> | Promise<Record<string, unknown>>;
+  /** 10초 안 같은 주문 막기: key 는 사용자·증권사를 뺀 값, message 는 409 의 error. 막지 않으면 null (증권사가 꼭 정한다) */
+  duplicate: { key: string; message: string } | null;
+  /** 증권사가 정하는 기록 칸. 키 순서가 기록 줄의 순서다 */
+  log: Pick<OrderEntry, 'side' | 'code' | 'qty' | 'type' | 'price'> & Partial<Pick<OrderEntry, 'originalOrderNo' | 'registeredDate'>>;
+  unknownMessage: string;
+  /** 공통 코드가 요청의 confirm 이 true 이고 같은 주문이 아닐 때만, 한 번만 이 객체의 메서드로 부른다 (this 는 이 PreparedOrder) */
+  send: () => Promise<Sent<R>>;
+}
+
+/**
+ * 취소·정정·예약·예약 취소. 라우트가 opOf 로 기능을 꺼내 증권사가 PreparedOrder 를 만들었다 (본문 오류는 그때 400).
+ * confirm: 라우트가 요청 본문에서 직접 읽은 값 (증권사가 정하지 않는다).
+ * confirm 이 정확히 true 가 아니면 미리보기. 기록·답에 쓸 값을 쓸 수 없으면 500 (보내지 않는다), 같은 주문이면 409,
+ * 아니면 기록하며 send 를 한 번만 부른다
+ */
+export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: PreparedOrder, confirm: boolean, tools: OrderTools):
+  Promise<{ status: 200 | 409 | 502 | 504; body: Record<string, unknown> }> {
+  if (confirm !== true) return { status: 200, body: { preview: true, order: p.summary, ...without(fieldsOf(jsonCopy(await p.preview())), PREVIEW_OWN) } };
+  // 증권사가 정하는 기록 칸만 이 순서로 옮긴다 (사용자·증권사·결과 칸은 덮어쓰지 못한다)
+  const { side, code, qty, type, price, originalOrderNo, registeredDate } = p.log;
+  const base: LogBase = {
+    at: new Date().toISOString(),
+    userId: ctx.user.id,
+    userName: ctx.user.name,
+    email: ctx.user.email,
+    mode: ctx.user.mode,
+    broker: port.id,
+    side,
+    code,
+    qty,
+    type,
+    price,
+    ...(originalOrderNo === undefined ? {} : { originalOrderNo }),
+    ...(registeredDate === undefined ? {} : { registeredDate }),
+  };
+  const checked = beforeSend({ base, summary: p.summary, unknownMessage: p.unknownMessage });
+  const duplicate = p.duplicate;
+  if (duplicate && isDuplicate(tools, [port.id, ctx.user.id, duplicate.key].join('|'))) {
+    return { status: 409, body: { ok: false, error: duplicate.message, order: checked.summary } };
+  }
+  // 여기서 한 번만 보낸다 (PreparedOrder 의 메서드로). 거절·알 수 없음이어도 다시 보내지 않는다
+  return sendOnce(() => p.send(), (r) => r, checked.base, checked.summary, tools.log, checked.unknownMessage);
 }

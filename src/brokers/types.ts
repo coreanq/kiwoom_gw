@@ -3,7 +3,6 @@
  * 사용자 한 명은 증권사 하나만 쓴다 (User.broker).
  */
 
-import type { OrderTools } from '../orders.ts';
 import type { BrokerId, Mode, User } from '../store.ts';
 import { FEATURES, type Feature, type FeatureTable } from './features.ts';
 import type { Ops } from './ops.ts';
@@ -38,11 +37,6 @@ export interface Broker<C = unknown> {
   /** 기능마다 됨·안 됨·일부 값만 됨. 표에서 false 인 기능은 ops 에 없어도 된다 */
   readonly features: FeatureTable;
   readonly ops: Partial<Ops<C>>;
-  /**
-   * createApp 이 한 번 준다: 주문 기록·시계·이중 주문 표 (앱 하나에 하나, 매수·매도의 src/orders.ts 와 같은 것).
-   * 매수·매도 말고도 sendOnce·isDuplicate 를 쓰는 기능(키움: 취소·정정·예약)이 있는 증권사만 받는다
-   */
-  useOrderTools?(tools: OrderTools): void;
 }
 
 export type Brokers = Partial<Record<BrokerId, Broker<any>>>;

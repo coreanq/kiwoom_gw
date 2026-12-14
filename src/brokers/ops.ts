@@ -5,6 +5,7 @@
  */
 
 import type { AmendAction, AvailableQuery, ChartQuery, OrderInput, Query } from '../input.ts';
+import type { PreparedOrder } from '../orders.ts';
 import type * as history from './kiwoom/account-history.ts';
 import type * as market from './kiwoom/market-data.ts';
 import type * as ops from './kiwoom/operations.ts';
@@ -14,15 +15,26 @@ type Out<F extends (...args: any[]) => unknown> = Promise<Awaited<ReturnType<F>>
 
 type Side = 'buy' | 'sell';
 
-/** 주문 하나를 보내는 동안의 증권사 쪽 상태 (키움: 실시간 체결 대기). begin 은 보내기 전에 부른다 */
+/**
+ * 주문 하나를 보내는 동안의 증권사 쪽 상태 (키움: 실시간 체결 대기). begin 은 보내기 전에 부른다.
+ * beginOrder 와 fill 은 아무것도 보내지 않는다 (보내기는 send 한 번뿐). fill 과 close 는 던져도 된다:
+ * 공통 코드(src/orders.ts)가 접수된 답을 그대로 두고 넘어간다
+ */
 export interface OrderSession {
   /** 한 번 보낸다. 거절·실패는 던진다 (다시 보내지 않는다) */
   send(): Promise<{ orderNo: string | null; message: string }>;
-  /** 접수 기록 뒤 체결 확인 (조회만) */
+  /** 접수 기록 뒤 체결 확인 (조회만). 던지면 fill 은 { status: 'unknown', error } */
   fill(orderNo: string | null, arrivedAt: number): Promise<unknown>;
+  /** 던져도, 거절되는 promise 를 돌려줘도 답은 바뀌지 않는다 */
   close(): void;
 }
 
+/**
+ * beginOrder, 세션의 fill, PreparedOrder 만들기(amendOrder, placeReservation, cancelReservation)는 아무것도 보내지 않는다.
+ * 미리보기·이중 주문 막기·기록·한 번만 보내기는 src/orders.ts (placeOrder, runPrepared)가 하고, 보낼지(confirm)는
+ * 증권사가 아니라 라우트가 요청 본문에서 직접 읽는다.
+ * fill 과 close 는 던져도 되고 공통 코드가 견딘다
+ */
 export interface Ops<C = unknown> {
   accountNumbers: (ctx: OpCtx<C>) => Out<typeof ops.accountNumbers>;
   stockInfo: (ctx: OpCtx<C>, code: string) => Out<typeof ops.stockInfo>;
@@ -69,13 +81,13 @@ export interface Ops<C = unknown> {
   available: (ctx: OpCtx<C>, q: AvailableQuery) => Out<typeof ops.available>;
   /** 매수·매도 하나의 증권사 쪽 세션. 미리보기·이중 주문 막기·기록·한 번만 보내기는 src/orders.ts 의 placeOrder 가 한다 */
   beginOrder: (ctx: OpCtx<C>, side: Side, order: OrderInput) => Promise<OrderSession>;
-  /** body: 요청 본문 그대로 */
-  amendOrder: (ctx: OpCtx<C>, action: AmendAction, body: unknown) => Out<typeof ops.amendOrder>;
+  /** body: 요청 본문 그대로. 읽어서 설명만 돌려준다 (보내기는 src/orders.ts 의 runPrepared) */
+  amendOrder: (ctx: OpCtx<C>, action: AmendAction, body: unknown) => PreparedOrder | Promise<PreparedOrder>;
   reservations: (ctx: OpCtx<C>, date: string | null, today: string, registered: string | null) => Out<typeof ops.reservations>;
-  /** body: 요청 본문 그대로 */
-  placeReservation: (ctx: OpCtx<C>, side: Side, body: unknown) => Out<typeof ops.placeReservation>;
-  /** body: 요청 본문 그대로 */
-  cancelReservation: (ctx: OpCtx<C>, body: unknown) => Out<typeof ops.cancelReservation>;
+  /** body: 요청 본문 그대로. 읽어서 설명만 돌려준다 (보내기는 src/orders.ts 의 runPrepared) */
+  placeReservation: (ctx: OpCtx<C>, side: Side, body: unknown) => PreparedOrder | Promise<PreparedOrder>;
+  /** body: 요청 본문 그대로. 읽어서 설명만 돌려준다 (보내기는 src/orders.ts 의 runPrepared) */
+  cancelReservation: (ctx: OpCtx<C>, body: unknown) => PreparedOrder | Promise<PreparedOrder>;
   conditionList: (ctx: OpCtx<C>) => Out<typeof ops.conditionList>;
   /** seq: 조건식 번호 그대로 */
   conditionSearch: (ctx: OpCtx<C>, seq: string) => Out<typeof ops.conditionSearch>;

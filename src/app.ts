@@ -23,12 +23,12 @@ import { addNotice, requireConsent } from './consent.ts';
 import { guideText } from './guide.ts';
 import { linkTtlMs, validity } from './link-mail.ts';
 import {
-  CHART_UNITS, dateParam, INDEX_CHART_PERIODS, InputError, kstDate, parseAvailable, parseChartQuery, parseCode, parseOrder, parseSearchQuery, STOCK_CHART_PERIODS,
-  type ChartQuery,
+  CHART_UNITS, dateParam, INDEX_CHART_PERIODS, InputError, kstDate, parseAvailable, parseChartQuery, parseCode, parseConfirm, parseOrder, parseSearchQuery,
+  STOCK_CHART_PERIODS, type ChartQuery,
 } from './input.ts';
 import type { Mailer } from './mailer.ts';
 import { linkRoutes } from './links.ts';
-import { placeOrder, type OrderTools } from './orders.ts';
+import { placeOrder, runPrepared, type OrderTools } from './orders.ts';
 import { linkCreatedPage } from './admin-pages.ts';
 import { adminRoutes, adminTop, type AdminDeps } from './admin-routes.ts';
 import { adminPage, COPY_SCRIPT_SRC, messagePage } from './pages.ts';
@@ -114,6 +114,24 @@ function parseUserForm(form: Record<string, unknown>): { name: string; mode: Mod
   return { name, mode, permissions: PERMISSIONS.filter((p) => picked.has(p)) };
 }
 
+/**
+ * 취소·정정·예약·예약 취소 본문의 confirm 원래 값. 객체가 아닌 본문은 confirm 없음.
+ * 증권사를 부르기 전에 꺼내 둔다: 증권사가 본문을 고쳐 써도 보낼지는 바뀌지 않는다.
+ * 검사(parseConfirm, 아니면 400)는 증권사가 본문을 읽은 뒤에 하므로 본문 오류의 순서는 증권사가 정한 그대로다
+ */
+function rawConfirm(body: unknown): unknown {
+  return body && typeof body === 'object' ? (body as Record<string, unknown>).confirm : undefined;
+}
+
+/** 요청 하나가 읽는 사용자: 저장된 기록의 얼린 사본 (안의 권한 목록·동의 기록까지 얼린다) */
+function frozenUser(u: User): User {
+  return Object.freeze({
+    ...u,
+    permissions: Object.freeze([...u.permissions]) as Permission[],
+    consent: u.consent && Object.freeze({ ...u.consent }),
+  });
+}
+
 const LAST_USED_WRITE_MS = 60_000;
 
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
@@ -130,9 +148,8 @@ export function createApp(deps: Deps) {
   const binding: BindDeps = { store, brokers };
   /** 그 사용자의 증권사 메모리(토큰·접속)를 지운다 (정지·키 묶음 해제·삭제) */
   const dropUser = (u: User) => brokers[u.broker]?.dropUser(u.id);
-  /** 주문 기록·시계·이중 주문 표: 앱 하나에 하나. 매수·매도(src/orders.ts)가 쓰고, 증권사의 취소·정정·예약에도 같은 것을 준다 */
+  /** 주문 기록·시계·이중 주문 표: 앱 하나에 하나. 주문 요청 여섯 가지 모두 src/orders.ts 가 이것으로 처리한다 (증권사에는 주지 않는다) */
   const orderTools: OrderTools = { log: orderLog, now, recentOrders: new Map() };
-  for (const broker of Object.values(brokers)) broker?.useOrderTools?.(orderTools);
   const app = new Hono<Env>();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -249,7 +266,10 @@ export function createApp(deps: Deps) {
 
   api.use('*', async (c, next) => {
     c.set('arrivedAt', Date.now()); // 주문의 체결 기다림은 묶기 전, 요청이 도착한 때부터 잰다 (FillWatch 처럼 Date.now 기준)
-    const { user, broker, creds } = authenticate(store, brokers, c.req.raw.headers);
+    const { user: record, broker, creds } = authenticate(store, brokers, c.req.raw.headers);
+    // 이 요청이 읽는 사용자는 저장된 기록의 얼린 사본 하나 (증권사의 prove·op 에도 이것을 준다).
+    // 누구도 저장된 기록이나, 기록 줄·권한 검사가 읽는 사용자를 바꾸지 못한다
+    const user = frozenUser(record);
     c.set('user', user); // 묶기에서 막혀도 notice 를 붙일 수 있게 일찍 둔다
     const last = user.lastUsedAt ? Date.parse(user.lastUsedAt) : 0;
     if (Date.now() - last > LAST_USED_WRITE_MS) store.updateUser(user.id, { lastUsedAt: new Date().toISOString() });
@@ -263,13 +283,17 @@ export function createApp(deps: Deps) {
       if (!refusedOnMe) throw err;
       c.set('keyRefused', err);
     }
+    // 묶기(증권사의 키 증명)를 기다리는 동안 운영자가 바꾼 권한·모드를 이 요청도 따르게, 마지막 기다림 뒤에 다시 읽어 얼린다
+    const fresh = frozenUser(store.getUser(user.id) ?? record);
+    c.set('user', fresh);
     // 고지 동의는 묶기 다음, 핸들러 전에 (정지·다른 사용자의 키 답이 동의 답보다 먼저)
-    requireConsent(c, user, now());
+    requireConsent(c, fresh, now());
     c.set('broker', broker);
     c.set('creds', creds);
     await next();
   });
 
+  /** 증권사 기능에 넘기는 것. user 는 요청의 얼린 사본 (위 미들웨어) */
   const ctx = (c: { get: (k: 'user' | 'creds') => unknown }): OpCtx => ({
     user: c.get('user') as User,
     creds: c.get('creds'),
@@ -560,13 +584,17 @@ export function createApp(deps: Deps) {
     });
   }
 
-  // 취소·정정·예약 본문에는 증권사 형식의 값(주문번호 등)이 있어 증권사가 읽는다
+  // 취소·정정·예약 본문에는 증권사 형식의 값(주문번호 등)이 있어 증권사가 읽고 PreparedOrder 로 설명만 한다.
+  // 보낼지(confirm)는 증권사를 부르기 전에 본문에서 원래 값을 꺼내 두고, 증권사가 PreparedOrder 를 만든 뒤 검사한다.
+  // 미리보기·이중 주문 막기·기록·한 번만 보내기는 매수·매도처럼 여기서 (runPrepared)
   for (const action of ['cancel', 'modify'] as const) {
     api.post(`/orders/${action}`, async (c) => {
       requireAnyPermission(c.get('user'), ['buy', 'sell']);
       const body: unknown = await c.req.json().catch(() => null);
       const op = opOf(c, 'amend', 'amendOrder');
-      const r = await op(ctx(c), action, body);
+      const confirm = rawConfirm(body);
+      const prepared = await op(ctx(c), action, body);
+      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
       return c.json(r.body, r.status);
     });
   }
@@ -585,7 +613,9 @@ export function createApp(deps: Deps) {
       requirePermission(c.get('user'), side);
       const body: unknown = await c.req.json().catch(() => null);
       const op = opOf(c, 'reservations', 'placeReservation');
-      const r = await op(ctx(c), side, body);
+      const confirm = rawConfirm(body);
+      const prepared = await op(ctx(c), side, body);
+      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
       return c.json(r.body, r.status);
     });
   }
@@ -594,7 +624,9 @@ export function createApp(deps: Deps) {
     requireAnyPermission(c.get('user'), ['buy', 'sell']);
     const body: unknown = await c.req.json().catch(() => null);
     const op = opOf(c, 'reservations', 'cancelReservation');
-    const r = await op(ctx(c), body);
+    const confirm = rawConfirm(body);
+    const prepared = await op(ctx(c), body);
+    const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
     return c.json(r.body, r.status);
   });
 

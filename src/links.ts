@@ -12,7 +12,7 @@
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { pendingFull, postGuards, type PageFn } from './apply.ts';
-import { BROKER_UNAVAILABLE_MESSAGE, KEY_TAKEN_MESSAGE } from './auth.ts';
+import { BROKER_UNAVAILABLE_MESSAGE, KEY_TAKEN_MESSAGE, modeUnavailableMessage } from './auth.ts';
 import { BrokerError, type Brokers } from './brokers/types.ts';
 import { contactLine } from './link-mail.ts';
 import { consentIsCurrent, NOTICE_ITEMS, NOTICE_VERSION } from './notice.ts';
@@ -157,10 +157,12 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     const reshow = (u: User, error: string, status: 400 | 503 = 400) => page(c, keyEntryPage(kind, u, d.serverIp, consent, error), status);
     const missing = askConsent ? consentError(consent) : null;
     if (missing) return reshow(now.user, missing);
-    const keys = parseKiwoomKeys(form);
-    if ('error' in keys) return reshow(now.user, keys.error);
+    // 쓸 수 없는 계정은 키를 읽기 전에 막는다
     const broker = d.brokers[now.user.broker];
     if (!broker) return message(c, 403, '링크', BROKER_UNAVAILABLE_MESSAGE);
+    if (!broker.modes.includes(now.user.mode)) return message(c, 403, '링크', modeUnavailableMessage(broker, now.user.mode));
+    const keys = parseKiwoomKeys(form);
+    if ('error' in keys) return reshow(now.user, keys.error);
     const creds = broker.parseCreds([keys.appKey, keys.secretKey]);
     const fingerprint = broker.fingerprint(creds);
     // 묶인 사용자는 묶인 키로만: 다른 키면 그 이유로 먼저 (다른 사용자에게 등록됐는지는 알리지 않는다)

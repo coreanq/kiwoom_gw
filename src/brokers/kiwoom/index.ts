@@ -1,12 +1,11 @@
 /**
  * 키움증권 브로커: 키움 키 모양·지문·증명과, /api 기능을 키움 함수에 잇는 표.
  * 앱 하나에서 함께 쓰는 것(종목 목록, 초당 1회 TR 줄, 조건검색 기억, 체결 확인 시간)은 여기서 한 번 만든다.
- * 주문 기록·이중 주문 표(OrderTools)는 createApp 이 useOrderTools 로 준다.
+ * 주문 기록·이중 주문 표는 받지 않는다: 주문 요청의 미리보기·막기·기록·보내기는 src/orders.ts 가 한다.
  */
 
 import { AuthError, KEY_FORMAT_MESSAGE } from '../../auth.ts';
 import { CHART_UNITS, INDEX_CHART_PERIODS, parseCode, STOCK_CHART_PERIODS, type ChartPeriod } from '../../input.ts';
-import type { OrderTools } from '../../orders.ts';
 import { sha256 } from '../../store.ts';
 import { TrGate } from '../../tr-gate.ts';
 import { FEATURES, type Feature, type FeatureTable } from '../features.ts';
@@ -84,12 +83,6 @@ export function kiwoomBroker(deps: KiwoomBrokerDeps): Broker<KiwoomCreds> {
   const now = deps.now ?? Date.now;
   const stockList = new StockList(now);
   const fillTiming: FillTiming = { fillWaitsMs: deps.fillCheckWaitsMs ?? FILL_CHECK_WAITS_MS, fillWait: { ...FILL_WAIT_TIMING, ...deps.fillWaitTiming } };
-  /** createApp 이 useOrderTools 로 주는 주문 기록·시계·이중 주문 표 (매수·매도와 같은 것. 따로 만들지 않는다) */
-  let orderTools: OrderTools | null = null;
-  const tools = (): OrderTools => {
-    if (!orderTools) throw new Error('kiwoomBroker: useOrderTools 를 받기 전에는 취소·정정·예약을 보낼 수 없습니다.');
-    return orderTools;
-  };
   const conditionMemory = new ConditionMemory(now);
   const slowTrs = new TrGate(deps.slowTrGapMs ?? SLOW_TR_GAP_MS);
   const probeWaitMs = deps.probeWaitMs ?? PROBE_WAIT_MS;
@@ -136,10 +129,10 @@ export function kiwoomBroker(deps: KiwoomBrokerDeps): Broker<KiwoomCreds> {
     orderStatus: (ctx, orderNo, code) => orderStatus(k(ctx), parseOrderNo(orderNo), parseCode(code)),
     available: (ctx, q) => available(k(ctx), q),
     beginOrder: (ctx, side, order) => beginOrder(k(ctx), side, order, fillTiming),
-    amendOrder: (ctx, action, body) => amendOrder(k(ctx), action, parseAmend(action, body), tools()),
+    amendOrder: (ctx, action, body) => amendOrder(k(ctx), action, parseAmend(action, body)),
     reservations: (ctx, date, today, registered) => reservations(k(ctx), slowTrs, date, today, registered),
-    placeReservation: (ctx, side, body) => placeReservation(k(ctx), side, parseReservation(body), tools()),
-    cancelReservation: (ctx, body) => cancelReservation(k(ctx), parseReserveCancel(body), tools(), slowTrs),
+    placeReservation: (ctx, side, body) => placeReservation(k(ctx), side, parseReservation(body)),
+    cancelReservation: (ctx, body) => cancelReservation(k(ctx), parseReserveCancel(body), slowTrs),
     conditionList: (ctx) => conditionList(k(ctx)),
     conditionSearch: (ctx, seq) => conditionSearch(k(ctx), parseSeq(seq), conditionMemory),
     realtimeProbe: (ctx) => realtimeProbe(k(ctx), probeWaitMs),
@@ -162,8 +155,5 @@ export function kiwoomBroker(deps: KiwoomBrokerDeps): Broker<KiwoomCreds> {
     dropUser: (userId) => client.dropUser(userId),
     features: KIWOOM_FEATURES,
     ops,
-    useOrderTools: (t) => {
-      orderTools = t;
-    },
   };
 }

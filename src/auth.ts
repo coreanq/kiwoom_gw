@@ -22,20 +22,27 @@ export const KEY_TAKEN_MESSAGE = '이 키움 키는 이미 다른 사용자에�
 const SUSPENDED_MESSAGE = '사용이 정지된 계정입니다. 운영자에게 문의하세요.';
 /** 사용자의 증권사가 이 서버에 붙어 있지 않을 때 (/api 와 링크 화면 공통) */
 export const BROKER_UNAVAILABLE_MESSAGE = '이 계정의 증권사는 이 서버에서 쓸 수 없습니다. 운영자에게 문의하세요.';
+/** 사용자의 거래 모드를 증권사가 내놓지 않을 때 (/api 와 링크 화면 공통) */
+export function modeUnavailableMessage(broker: Pick<Broker<any>, 'name'>, mode: User['mode']): string {
+  return `${broker.name}에는 ${mode === 'mock' ? '모의투자' : '실전투자'}가 없습니다. 운영자에게 문의하세요.`;
+}
 
 export function authenticate(store: Store, brokers: Brokers, headers: Headers): { user: User; broker: Broker<any>; creds: unknown } {
   // 비밀 값은 한 값으로만 받는다: Bearer <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>
   // Muse 처럼 요청 하나에 비밀 값을 하나만 싣는 에이전트도 쓸 수 있게 한 값이다. 접속 토큰에는 '.' 이 없다.
   const match = /^Bearer\s+(\S+)$/i.exec(headers.get('authorization') ?? '');
   if (!match) throw new AuthError(401, NO_TOKEN_MESSAGE);
-  const [token, appKey, secretKey, ...rest] = match[1].split('.');
-  if (!token || !appKey || !secretKey || rest.length > 0) throw new AuthError(400, KEY_FORMAT_MESSAGE);
+  // 접속 토큰 뒤의 부분은 몇 개든 증권사가 읽는다 (키움은 둘, 모양이 틀리면 parseCreds 가 400)
+  const [token, ...rest] = match[1].split('.');
+  if (!token || rest.length === 0 || rest.some((part) => !part)) throw new AuthError(400, KEY_FORMAT_MESSAGE);
   const user = store.findUserByToken(token);
   if (!user) throw new AuthError(401, NO_TOKEN_MESSAGE);
   // 다른 증권사의 사용자를 이 서버에 있는 증권사로 다루지 않는다
   const broker = brokers[user.broker];
   if (!broker) throw new AuthError(403, BROKER_UNAVAILABLE_MESSAGE);
-  const creds = broker.parseCreds([appKey, secretKey]);
+  // 증권사가 없는 거래 모드의 사용자는 키를 읽기 전에 막는다 (증권사를 부르지 않는다)
+  if (!broker.modes.includes(user.mode)) throw new AuthError(403, modeUnavailableMessage(broker, user.mode));
+  const creds = broker.parseCreds(rest);
 
   // 묶기는 요청 처리 전에 키움이 이 키로 토큰을 내준 뒤에 한다 (binding.ts) — 첫 요청의 오타 키가 묶이지 않게
   checkUser(user, broker.fingerprint(creds));

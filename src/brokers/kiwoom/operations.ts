@@ -12,7 +12,7 @@ import {
   InputError, isPrice, ORDER_TYPE_INFO, parseCode, parseConfirm, parseOrder, str,
   type AmendAction, type AmendInput, type AvailableQuery, type ChartPeriod, type ChartQuery, type OrderInput,
 } from '../../input.ts';
-import { isDuplicate, sendOnce, type LogBase, type OrderTools, type Sent } from '../../orders.ts';
+import type { PreparedOrder, Sent } from '../../orders.ts';
 import type { User } from '../../store.ts';
 import type { TrGate } from '../../tr-gate.ts';
 import type { OrderSession } from '../ops.ts';
@@ -639,38 +639,26 @@ export function parseAmend(action: AmendAction, body: unknown): AmendInput {
 const AMEND_UNKNOWN_MSG = '키움 응답을 받지 못해 취소·정정이 접수됐는지 알 수 없습니다. 다시 보내지 말고, '
   + 'order-status 나 orders 로 원래 주문 상태를 먼저 확인한 뒤 사용자에게 물어보세요.';
 
-/** 취소(kt10003)·정정(kt10002). 매수·매도와 같이 미리보기 → 승인 → confirm 으로만 보내고 기록한다 */
-export async function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInput, tools: OrderTools) {
+/**
+ * 취소(kt10003)·정정(kt10002)을 읽어 설명만 돌려준다 (아무것도 보내지 않는다).
+ * 매수·매도와 같이 미리보기 → 승인 → confirm 으로만 보내고 기록하는 것은 src/orders.ts 의 runPrepared 가 한다
+ */
+export function amendOrder(ctx: Ctx, action: AmendAction, input: AmendInput): PreparedOrder {
   const summary = { action, orderNo: input.orderNo, code: input.code, qty: input.qty, price: input.price, mode: ctx.user.mode };
-  if (!input.confirm) {
-    return {
-      status: 200 as const,
-      body: {
-        preview: true,
-        order: summary,
-        message: `아직 ${action === 'cancel' ? '취소' : '정정'}하지 않았습니다 (qty 0 = 남은 수량 전부). `
-          + '사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.',
-      },
-    };
-  }
-  const base: LogBase = {
-    at: new Date().toISOString(),
-    userId: ctx.user.id,
-    userName: ctx.user.name,
-    email: ctx.user.email,
-    mode: ctx.user.mode,
-    broker: 'kiwoom',
-    side: action,
-    code: input.code,
-    qty: input.qty,
-    type: null,
-    price: input.price,
-    originalOrderNo: input.orderNo,
-  };
   const target = { dmst_stex_tp: 'KRX', orig_ord_no: input.orderNo, stk_cd: input.code };
-  return action === 'cancel'
-    ? sendOnce(sendTr(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, orderReceipt), base, summary, tools.log, AMEND_UNKNOWN_MSG)
-    : sendOnce(sendTr(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, orderReceipt), base, summary, tools.log, AMEND_UNKNOWN_MSG);
+  return {
+    summary,
+    preview: () => ({
+      message: `아직 ${action === 'cancel' ? '취소' : '정정'}하지 않았습니다 (qty 0 = 남은 수량 전부). `
+        + '사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.',
+    }),
+    duplicate: null,
+    log: { side: action, code: input.code, qty: input.qty, type: null, price: input.price, originalOrderNo: input.orderNo },
+    unknownMessage: AMEND_UNKNOWN_MSG,
+    send: action === 'cancel'
+      ? sendTr(ctx, 'kt10003', { ...target, cncl_qty: String(input.qty) }, orderReceipt)
+      : sendTr(ctx, 'kt10002', { ...target, mdfy_qty: String(input.qty), mdfy_uv: String(input.price) }, orderReceipt),
+  };
 }
 
 // ── 예약주문 ─────────────────────────────────────────
@@ -742,35 +730,24 @@ const reserveReceipt: Receipt<{ seq: string | null; registeredDate: string | nul
 };
 
 /**
- * 예약 매수(kt03311)·매도(kt03312), 일반 예약만 (기간 예약은 받지 않음).
- * 매수·매도와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다. 접수 = 예약 등록일 뿐이라 체결 확인은 하지 않는다
+ * 예약 매수(kt03311)·매도(kt03312), 일반 예약만 (기간 예약은 받지 않음). 읽어서 설명만 돌려준다 (아무것도 보내지 않는다).
+ * 매수·매도와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록하는 것은 src/orders.ts 의 runPrepared 가 한다.
+ * 접수 = 예약 등록일 뿐이라 체결 확인은 하지 않는다
  */
-export async function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools) {
+export function placeReservation(ctx: Ctx, side: 'buy' | 'sell', order: OrderInput): PreparedOrder {
   const summary = { side, code: order.code, qty: order.qty, type: order.type, price: order.price, mode: ctx.user.mode };
-  if (!order.confirm) {
-    return { status: 200 as const, body: { preview: true, order: summary, typeName: ORDER_TYPES[order.type].name, message: RESERVE_PREVIEW_MSG } };
-  }
-  if (isDuplicate(tools, [ctx.user.id, `reserve-${side}`, order.code, order.qty, order.type, order.price ?? ''].join('|'))) {
-    return { status: 409 as const, body: { ok: false, error: RESERVE_DUPLICATE_MSG, order: summary } };
-  }
-  const base: LogBase = {
-    at: new Date().toISOString(),
-    userId: ctx.user.id,
-    userName: ctx.user.name,
-    email: ctx.user.email,
-    mode: ctx.user.mode,
-    broker: 'kiwoom',
-    side: side === 'buy' ? 'reserve-buy' : 'reserve-sell',
-    code: order.code,
-    qty: order.qty,
-    type: order.type,
-    price: order.price,
-  };
   // rsrv_ord_tp 1 = 일반 예약. 시장가는 가격 칸을 보내지 않는다
   const body: Record<string, string> = { rsrv_ord_tp: '1', trde_tp: RESERVE_TRDE_TP[order.type]!, stk_cd: order.code, ord_qty: String(order.qty) };
   if (order.price !== null) body.ord_uv = String(order.price);
   body.dmst_stex_tp = 'KRX';
-  return sendOnce(sendTr(ctx, side === 'buy' ? 'kt03311' : 'kt03312', body, reserveReceipt), base, summary, tools.log, RESERVE_UNKNOWN_MSG);
+  return {
+    summary,
+    preview: () => ({ typeName: ORDER_TYPES[order.type].name, message: RESERVE_PREVIEW_MSG }),
+    duplicate: { key: [`reserve-${side}`, order.code, order.qty, order.type, order.price ?? ''].join('|'), message: RESERVE_DUPLICATE_MSG },
+    log: { side: side === 'buy' ? 'reserve-buy' : 'reserve-sell', code: order.code, qty: order.qty, type: order.type, price: order.price },
+    unknownMessage: RESERVE_UNKNOWN_MSG,
+    send: sendTr(ctx, side === 'buy' ? 'kt03311' : 'kt03312', body, reserveReceipt),
+  };
 }
 
 export interface ReserveCancelInput {
@@ -799,56 +776,43 @@ export function parseReserveCancel(body: unknown): ReserveCancelInput {
 const RESERVE_CANCEL_UNKNOWN_MSG = '키움 응답을 받지 못해 예약 취소가 접수됐는지 알 수 없습니다. 다시 보내지 말고, reserved 로 예약 내역을 먼저 확인한 뒤 사용자에게 물어보세요.';
 
 /**
- * 예약 취소 (kt03313). 취소와 같이 미리보기 → 승인 → confirm 으로 한 번만 보내고 기록한다.
+ * 예약 취소 (kt03313)를 읽어 설명만 돌려준다 (아무것도 보내지 않는다). 취소와 같이 미리보기 → 승인 → confirm 으로
+ * 한 번만 보내고 기록하는 것은 src/orders.ts 의 runPrepared 가 한다.
  * 미리보기에서는 사용자가 무엇을 취소하는지 알 수 있게 그 등록일의 예약 목록(kt03318)에서 이 예약을 찾아 보여 준다 (읽기만).
  * 목록 조회가 실패해도 미리보기는 돌려준다 (reservation null, lookupError)
  */
-export async function cancelReservation(ctx: Ctx, input: ReserveCancelInput, tools: OrderTools, gate: TrGate) {
+export function cancelReservation(ctx: Ctx, input: ReserveCancelInput, gate: TrGate): PreparedOrder {
   const summary = { action: 'cancel', seq: input.seq, registeredDate: input.registeredDate, orderDate: input.orderDate, kind: input.kind, mode: ctx.user.mode };
-  if (!input.confirm) {
-    const body = { base_dt_tp: '1', base_dt: input.registeredDate, qry_tp: '0', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
-    let rows: Row[] = [];
-    let lookupError: string | null = null;
-    try {
-      ({ rows } = await gate.run(`${ctx.user.id}|kt03318`, () => pagedRows(ctx, 'kt03318', ORDR, body, 'result_list', { maxPages: 1 })));
-    } catch (e) {
-      // 목록 조회는 보여 주기용이다. 실패해도 미리보기는 줘야 한다 (요청 자체의 중단은 삼키지 않는다)
-      if (e instanceof Error && e.name === 'AbortError') throw e;
-      lookupError = e instanceof Error ? e.message : String(e);
-    }
-    const found = rows.find((r) => Number(str(r.rgst_seq)) === Number(input.seq));
-    const row = found ? reservationRow(found, false) : null;
-    return {
-      status: 200 as const,
-      body: {
-        preview: true,
-        order: summary,
+  const body = { ord_dt: input.orderDate, rgst_dt: input.registeredDate, rgst_seq: input.seq, rsrv_ord_tp: input.kind };
+  return {
+    summary,
+    preview: async () => {
+      const query = { base_dt_tp: '1', base_dt: input.registeredDate, qry_tp: '0', rsrv_ord_tp: '0', dmst_stex_tp: 'KRX' };
+      let rows: Row[] = [];
+      let lookupError: string | null = null;
+      try {
+        ({ rows } = await gate.run(`${ctx.user.id}|kt03318`, () => pagedRows(ctx, 'kt03318', ORDR, query, 'result_list', { maxPages: 1 })));
+      } catch (e) {
+        // 목록 조회는 보여 주기용이다. 실패해도 미리보기는 줘야 한다 (요청 자체의 중단은 삼키지 않는다)
+        if (e instanceof Error && e.name === 'AbortError') throw e;
+        lookupError = e instanceof Error ? e.message : String(e);
+      }
+      const found = rows.find((r) => Number(str(r.rgst_seq)) === Number(input.seq));
+      const row = found ? reservationRow(found, false) : null;
+      return {
         reservation: row && { code: row.code, name: row.name, side: row.side, qty: row.qty, price: row.price, status: row.status },
         ...(lookupError === null ? {} : { lookupError }),
         message: (lookupError !== null
           ? '예약 목록을 조회하지 못해 취소할 예약을 확인하지 못했습니다. 사용자에게 번호와 등록일을 직접 확인받으세요. '
           : row ? '' : `등록일 ${input.registeredDate} 목록에서 이 예약을 찾지 못했습니다. 번호와 등록일을 다시 확인하세요. `)
           + '아직 예약을 취소하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 취소됩니다.',
-      },
-    };
-  }
-  const base: LogBase = {
-    at: new Date().toISOString(),
-    userId: ctx.user.id,
-    userName: ctx.user.name,
-    email: ctx.user.email,
-    mode: ctx.user.mode,
-    broker: 'kiwoom',
-    side: 'reserve-cancel',
-    code: '',
-    qty: 0,
-    type: null,
-    price: null,
-    originalOrderNo: input.seq,
-    registeredDate: input.registeredDate,
+      };
+    },
+    duplicate: null,
+    log: { side: 'reserve-cancel', code: '', qty: 0, type: null, price: null, originalOrderNo: input.seq, registeredDate: input.registeredDate },
+    unknownMessage: RESERVE_CANCEL_UNKNOWN_MSG,
+    send: sendTr(ctx, 'kt03313', body, () => ({ log: { orderNo: null }, reply: {} })),
   };
-  const body = { ord_dt: input.orderDate, rgst_dt: input.registeredDate, rgst_seq: input.seq, rsrv_ord_tp: input.kind };
-  return sendOnce(sendTr(ctx, 'kt03313', body, () => ({ log: { orderNo: null }, reply: {} })), base, summary, tools.log, RESERVE_CANCEL_UNKNOWN_MSG);
 }
 
 export function parseSeq(raw: string): string {

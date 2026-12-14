@@ -312,3 +312,93 @@ test('the session is closed after an accepted order and after a failed one', asy
   assert.equal(s.count.fill, 1);
   assert.equal(s.count.close, 2);
 });
+
+// ── 통합 키의 부분과 거래 모드 ──────────────────────────────────────────────
+
+/** 키움을 부르지 않는 토스 증권사 (실전만). 부른 횟수를 센다. parseCreds 는 받은 부분을 그대로 기록한다 */
+function tossBroker() {
+  const count = { parse: 0, prove: 0, op: 0 };
+  const parsed: (readonly string[])[] = [];
+  const off = Object.fromEntries(Object.keys(FEATURES).map((f) => [f, false])) as FeatureTable;
+  const broker: Broker<{ parts: readonly string[] }> = {
+    id: 'toss', name: '토스증권', shortName: '토스', modes: ['real'],
+    parseCreds: (parts) => {
+      count.parse += 1;
+      parsed.push(parts);
+      return { parts };
+    },
+    fingerprint: (creds) => `toss:${creds.parts.join('|')}`,
+    prove: async () => {
+      count.prove += 1;
+    },
+    dropUser: () => {},
+    features: { ...off, order: true },
+    ops: {
+      accountNumbers: async () => {
+        count.op += 1;
+        return {} as any;
+      },
+      beginOrder: async () => {
+        count.op += 1;
+        throw new Error('beginOrder must not be called');
+      },
+    },
+  };
+  return { broker, count, parsed };
+}
+
+/** 토스 사용자와 앱. bind: 키가 묶이고 고지에 동의한 상태로 둔다 (링크 화면 테스트는 묶지 않는다) */
+function tossSetup(mode: 'mock' | 'real', key = 'token.aaa.bbb.42') {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-port-toss-'));
+  const store = new Store(join(dir, 'users.json'));
+  const t = tossBroker();
+  const app = createApp({
+    store, brokers: { toss: t.broker }, orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
+  });
+  const user = store.createUser({ name: 'a', mode, permissions: ['info', 'buy'], broker: 'toss' });
+  store.updateUser(user.id, { consent: currentConsent() });
+  const parts = key.split('.').slice(1);
+  const bind = () => store.updateUser(user.id, { keyPin: t.broker.fingerprint(t.broker.parseCreds(parts)) });
+  return { store, app, user, t, bind };
+}
+
+test('every key part after the access token reaches the broker parser', async () => {
+  const { store, app, user, t, bind } = tossSetup('real');
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  bind();
+  t.parsed.length = 0;
+  const r = await app.request('/api/me', { headers: { authorization: `Bearer ${token}.aaa.bbb.42` } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(t.parsed, [['aaa', 'bbb', '42']]);
+});
+
+const NO_MOCK = '토스증권에는 모의투자가 없습니다. 운영자에게 문의하세요.';
+
+test('a user whose mode the broker does not offer gets 403 and no broker call', async () => {
+  const { store, app, user, t } = tossSetup('mock');
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  const headers = { authorization: `Bearer ${token}.aaa.bbb.42`, 'content-type': 'application/json' };
+  const me = await app.request('/api/me', { headers });
+  assert.equal(me.status, 403);
+  assert.deepEqual(await me.json(), { error: NO_MOCK });
+  const buy = await app.request('/api/orders/buy', { method: 'POST', headers, body: JSON.stringify({ code: '005930', qty: 1, type: 'market', confirm: true }) });
+  assert.equal(buy.status, 403);
+  assert.deepEqual(await buy.json(), { error: NO_MOCK });
+  assert.deepEqual(t.count, { parse: 0, prove: 0, op: 0 });
+});
+
+test('a key link for a user whose mode the broker does not offer is refused and stays usable', async () => {
+  const { store, app, user, t } = tossSetup('mock');
+  const raw = store.createInvite(user.id);
+  const r = await app.request(`/l/${raw}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://gw.test', 'cf-connecting-ip': '198.51.100.7' },
+    body: new URLSearchParams({ appKey: 'aaa', secretKey: 'bbb' }),
+  });
+  assert.equal(r.status, 403);
+  assert.ok((await r.text()).includes(NO_MOCK));
+  assert.equal(t.count.prove, 0);
+  assert.equal(t.count.parse, 0);
+  assert.equal(store.peekLink(raw)?.kind, 'invite', 'the link was not used');
+});

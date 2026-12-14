@@ -330,6 +330,7 @@ test('a failing fill check never fails the order and never sends it again', asyn
   assert.equal(ordrCalls(fake).length, 1);
   assert.equal(fake.apiCalls().length, 2, 'stops looking at the first error');
   assert.equal(orderLog.recent(1)[0].outcome, 'accepted');
+  assert.equal(orderLog.recent(1)[0].broker, 'kiwoom');
 });
 
 test('rejected orders are not checked for fills', async () => {
@@ -376,6 +377,7 @@ test('confirmed cancel sends kt10003 once (qty 0 = everything left) and is recor
   assert.equal(entry.qty, 0);
   assert.equal(entry.type, null);
   assert.equal(entry.outcome, 'accepted');
+  assert.equal(entry.broker, 'kiwoom');
 });
 
 test('cancel with a quantity cancels only that many', async () => {
@@ -403,6 +405,7 @@ test('confirmed modify sends kt10002 with the new quantity and price and is reco
   assert.equal(entry.side, 'modify');
   assert.equal(entry.price, 74000);
   assert.equal(entry.originalOrderNo, '0000139');
+  assert.equal(entry.broker, 'kiwoom');
 
   await post('/api/orders/modify', { orderNo: '0000141', code: '005930', price: 74100, confirm: true });
   assert.equal(fake.apiCalls()[1].body.mdfy_qty, '0', 'no qty = everything left');

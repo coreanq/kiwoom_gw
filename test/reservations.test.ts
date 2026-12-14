@@ -141,6 +141,7 @@ test('confirmed reserve-buy sends kt03311 once (general reservation, limit 00) a
   assert.equal(entry.orderNo, '0000010');
   assert.equal(entry.registeredDate, '20261211');
   assert.equal(entry.type, 'limit');
+  assert.equal(entry.broker, 'kiwoom');
 });
 
 test('confirmed market reserve-sell sends kt03312 with 03 and no price', async () => {
@@ -237,6 +238,7 @@ test('reserve-cancel previews, then sends kt03313 once with the values from rese
   assert.equal(entry.side, 'reserve-cancel');
   assert.equal(entry.originalOrderNo, '0000003');
   assert.equal(entry.registeredDate, '20261211');
+  assert.equal(entry.broker, 'kiwoom');
 });
 
 test('reserve-cancel preview says so when the reservation is not in the list of that registration date', async () => {

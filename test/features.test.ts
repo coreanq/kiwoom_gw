@@ -26,3 +26,23 @@ test('the Kiwoom table lists chart units and order types from the Kiwoom tables'
   assert.deepEqual(features.order, ['market', 'limit', 'limit-ioc', 'best', 'best-ioc']);
   assert.equal(features.conditions, true);
 });
+
+test('the kiwoom feature table is this exact table', () => {
+  // 손으로 쓴 표: 키움이 하는 기능을 바꾸면 이 테스트가 깨져야 한다 (코드의 상수에서 만들지 않는다)
+  assert.deepEqual(kiwoom().features, {
+    search: true, stock: true,
+    chart: [
+      'tick:1', 'tick:3', 'tick:5', 'tick:10', 'tick:30',
+      'minute:1', 'minute:3', 'minute:5', 'minute:10', 'minute:15', 'minute:30', 'minute:45', 'minute:60',
+      'day', 'week', 'month', 'year',
+    ],
+    orderbook: true, profile: true, index: true,
+    'index-chart': ['day', 'minute:1', 'minute:3', 'minute:5', 'minute:10', 'minute:15', 'minute:30', 'minute:45', 'minute:60'],
+    investors: true, 'investors-total': true, 'market-investors': true,
+    strength: true, 'after-hours': true, short: true, credit: true,
+    rank: true, themes: true, sectors: true, 'sector-investors': true, etf: true, news: true,
+    balance: true, cash: true, history: true, pnl: true, journal: true,
+    orders: true, available: true, order: ['market', 'limit', 'limit-ioc', 'best', 'best-ioc'],
+    amend: true, reservations: true, conditions: true, probe: true,
+  });
+});
