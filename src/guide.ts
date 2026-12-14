@@ -513,6 +513,7 @@ kiwoom_gw.py 를 다시 받아야 쓸 수 있는 것은 아래 명령과 옵션�
 - 예약주문: reserve-buy, reserve-sell, reserve-cancel, reserved
 - 주문: buy·sell --confirm 은 체결을 최대 --wait 초(기본 20) 기다렸다가 답합니다. fill.source, fill.status "rejected" 가 생겼습니다. --wait 0 은 예전처럼.
 - 403·503 의 error 문장과 notice 를 stderr 로 그대로 보여 줍니다 (다시 받기 전의 클라이언트는 JSON 에만 담아 줍니다).
+- --confirm 주문에 중계 서버가 쓰지 않은 응답(Cloudflare 오류 등)이 오면 "다시 보내지 마세요" 경고를 내고 종료 코드 3 으로 끝납니다 (다시 받기 전의 클라이언트는 종료 코드 1 로 끝나니 거절로 읽지 말고, 위 "오류와 대처" 의 규칙대로 접수 여부를 모르는 것으로 다루세요).
 
 서버가 하는 일이라 kiwoom_gw.py 를 다시 받지 않아도 되는 것:
 - 조건검색: condition-search 결과에 changes(지난 검색 대비 편입·이탈)가 서버에서 붙습니다.

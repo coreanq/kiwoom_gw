@@ -97,6 +97,12 @@ test('the errors section names 422, 503, 500 for an unknown order, and the rule 
     /--confirm/, /buy, sell, cancel, modify, reserve-\*/, /접수 여부를 모릅니다/, /다시 보내지/, /사용자에게/, /조회/]) assert.match(rule!, re, String(re));
 });
 
+test('the recent additions say an old client ends a lost confirmed order with exit code 1, so the script must be downloaded again', () => {
+  const line = section('최근 추가 (2026-12-11)').split('\n').find((l) => /중계 서버가 쓰지 않은 응답/.test(l));
+  assert.ok(line, 'the re-download list names the answer the relay did not write');
+  for (const re of [/--confirm/, /종료 코드 3/, /다시 받기 전의 클라이언트는 종료 코드 1/, /거절로 읽지 말고/, /접수 여부를 모르는/]) assert.match(line!, re, String(re));
+});
+
 test('the guide no longer says 502 or 504 come from the relay: only the rule for an answer it did not write names them', () => {
   const lines = text.split('\n').filter((l) => /\b50[24]\b/.test(l));
   assert.ok(lines.length > 0, 'the rule names 502 and 504');
