@@ -62,7 +62,7 @@ function findPython(): string | null {
 const python = findPython();
 
 /** 서버를 띄우고, 그 주소를 가리키게 고친 kiwoom_gw.py 를 파이썬으로 실행하는 run() 을 준다 */
-async function startClient(app: ReturnType<typeof createApp>, dir: string) {
+async function startClient(app: { fetch: (req: Request) => Response | Promise<Response>; request: (path: string) => Response | Promise<Response> }, dir: string) {
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
   await new Promise((resolve) => server.once('listening', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -295,6 +295,56 @@ test('a confirmed reservation that loses the connection points to reserved, not 
     const r = await run(args, cred);
     assert.equal(r.code, 3, args.join(' '));
     assert.match(r.err, /접수됐는지 모릅니다[^\n]*다시 보내지 마세요[^\n]*reserved/, `${args[0]} warns not to resend and to check reserved`);
+  }
+});
+
+test('a confirmed order that gets a 5xx the relay did not write warns not to resend and exits 3; the relay\'s own order answer still exits 1', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, fake, token } = setup();
+  // 중계 서버 앞의 Cloudflare 가 제 오류로 답한 경우 (중계 서버의 답이 아니다)
+  const cloudflareJson = () => Response.json({ cloudflare_error: true, error_code: 502, title: 'Bad gateway', retryable: true, retry_after: 60 }, { status: 502 });
+  const cloudflareHtml = () => new Response('<html><body><h1>504 Gateway time-out</h1></body></html>', { status: 504, headers: { 'content-type': 'text/html' } });
+  const front: Record<string, () => Response> = {
+    '/api/orders/buy': cloudflareJson,
+    '/api/reservations/cancel': cloudflareJson,
+    '/api/orders/cancel': cloudflareHtml,
+    '/api/stocks/005930': cloudflareJson,
+  };
+  let cloudflare = true;
+  const { run, close } = await startClient({
+    fetch: (req) => {
+      const own = cloudflare ? front[new URL(req.url).pathname] : undefined;
+      return own ? own() : app.fetch(req);
+    },
+    request: (path) => app.request(path),
+  }, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    for (const args of [['buy', '005930', '1', '--confirm'], ['cancel', '0000123', '005930', '--confirm'], ['reserve-cancel', '0000010', '20261211', '20261211', '--confirm']]) {
+      const r = await run(args, cred);
+      assert.equal(r.code, 3, args.join(' '));
+      assert.match(r.err, /중계 서버의 답을 받지 못해 접수됐는지 모릅니다[^\n]*다시 보내지 마세요/, `${args[0]} warns not to resend`);
+      assert.match(r.err, args[0].startsWith('reserve') ? /reserved/ : /orders[^\n]*fills[^\n]*balance/, `${args[0]} says where to check`);
+    }
+    const lookup = await run(['stock', '005930'], cred);
+    assert.equal(lookup.code, 1);
+    assert.equal(JSON.parse(lookup.out).cloudflare_error, true);
+    assert.doesNotMatch(lookup.err, /다시 보내지 마세요/);
+    assert.equal(fake.calls.length, 0, 'nothing reached Kiwoom');
+
+    // 중계 서버의 주문 답(outcome 있음)은 예전처럼: 본문을 찍고 종료 코드 1, 이 경고는 내지 않는다
+    cloudflare = false;
+    fake.reply('/api/dostk/ordr', new Error('The operation was aborted due to timeout'), { body: { return_code: 20, return_msg: '[2000:취소가능수량이 없습니다]' } });
+    const unknown = await run(['cancel', '0000123', '005930', '--confirm'], cred);
+    assert.equal(unknown.code, 1, unknown.err);
+    assert.equal(JSON.parse(unknown.out).outcome, 'unknown');
+    assert.match(unknown.err, /접수 여부를 모릅니다/, 'the unknown warning is still printed');
+    assert.doesNotMatch(unknown.err, /중계 서버의 답을 받지 못해/);
+    const rejected = await run(['cancel', '0000124', '005930', '--confirm'], cred);
+    assert.equal(rejected.code, 1, rejected.err);
+    assert.equal(JSON.parse(rejected.out).outcome, 'rejected');
+    assert.equal(rejected.err, '');
+  } finally {
+    close();
   }
 });
 

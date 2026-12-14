@@ -91,6 +91,7 @@ export function clientScript(origin: string): string {
 
 종료 코드: 0 성공 / 1 서버가 거절 (출력된 error 를 사용자에게 그대로 전함)
            2 사용법이나 비밀 값 문제 / 3 중계 서버 접속 실패
+           (--confirm 명령은 outcome 없는 5xx 응답도 3: 접수 여부를 모르니 다시 보내지 말고 먼저 확인)
 파이썬에서 불러 쓸 때: import kiwoom_gw; kiwoom_gw.balance()  (실패하면 kiwoom_gw.GatewayError)
 """
 
@@ -635,9 +636,11 @@ def main(argv):
         if e.status in (403, 503):
             # 권한·동의·정지·다른 사용자에게 등록된 키(403) 등: 서버가 준 안내를 그대로 보여 준다
             sys.stderr.write("%s\n" % e)
-        if e.status == 0 and "--confirm" in opts:
-            # 보낸 뒤 응답만 못 받았을 수 있다
-            sys.stderr.write("주의: 중계 서버 응답을 받지 못해 접수됐는지 모릅니다. 다시 보내지 마세요. %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
+        # 접속 실패(0), 또는 outcome 없는 5xx (Cloudflare 오류처럼 중계 서버의 주문 답이 아닌 응답): 보낸 뒤 답만 못 받았을 수 있다
+        lost = e.status == 0 or (e.status >= 500 and not (isinstance(e.body, dict) and "outcome" in e.body))
+        if lost and "--confirm" in opts:
+            sys.stderr.write("주의: 중계 서버의 답을 받지 못해 접수됐는지 모릅니다. 다시 시도하라고 적혀 있어도 다시 보내지 마세요. %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
+            return 3
         return 3 if e.status == 0 else 1
     _print(result)
     _warn_if_unknown(result, cmd)

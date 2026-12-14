@@ -126,10 +126,10 @@ export async function sendOnce<T, S>(
     const refusal = refusalText(e);
     if (refusal !== null) {
       log.append({ ...base, outcome: 'rejected', orderNo: null, message: refusal });
-      return { status: 502 as const, body: { ok: false as const, outcome: 'rejected' as const, error: refusal, order: summary } };
+      return { status: 422 as const, body: { ok: false as const, outcome: 'rejected' as const, error: refusal, order: summary } };
     }
     log.append({ ...base, outcome: 'unknown', orderNo: null, message: errorText(e) });
-    return { status: 504 as const, body: { ok: false as const, outcome: 'unknown' as const, error: unknownMsg, order: summary } };
+    return { status: 500 as const, body: { ok: false as const, outcome: 'unknown' as const, error: unknownMsg, order: summary } };
   }
   // 여기부터 접수. 증권사 값은 지켜서 읽는다
   let sent: Sent<object> | undefined;
@@ -253,7 +253,7 @@ export interface PreparedOrder<S extends object = object, R extends object = obj
  * 아니면 기록하며 send 를 한 번만 부른다
  */
 export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: PreparedOrder, confirm: boolean, tools: OrderTools):
-  Promise<{ status: 200 | 409 | 502 | 504; body: Record<string, unknown> }> {
+  Promise<{ status: 200 | 409 | 422 | 500; body: Record<string, unknown> }> {
   if (confirm !== true) return { status: 200, body: { preview: true, order: p.summary, ...without(fieldsOf(jsonCopy(await p.preview())), PREVIEW_OWN) } };
   // 증권사가 정하는 기록 칸만 이 순서로 옮긴다 (사용자·증권사·결과 칸은 덮어쓰지 못한다)
   const { side, code, qty, type, price, originalOrderNo, registeredDate } = p.log;

@@ -187,7 +187,7 @@ test('a key nobody holds is never checked before the proof', async () => {
   for (const key of ['KEY-NOBODY', 'KEY-A']) {
     fake.reply('/oauth2/token', refusedKey);
     const r = await b.get('/api/stocks/005930', key);
-    assert.equal(r.status, 502, key);
+    assert.equal(r.status, 422, key);
     const error = await errorOf(r);
     assert.match(error, /8001/, key);
     assert.notEqual(error, KEY_TAKEN, key);
@@ -222,7 +222,7 @@ test('a wrong key is never bound (mock and real), and binding never looks up acc
 
     fake.reply('/oauth2/token', refusedKey);
     const r = await b.get('/api/stocks/005930', 'TYPO');
-    assert.equal(r.status, 502, mode);
+    assert.equal(r.status, 422, mode);
     assert.match(await errorOf(r), /8001/, 'Kiwoom\'s reason, unchanged');
     assert.equal(userOf(b.user.id).keyPin, null, mode);
     assert.equal(userOf(b.user.id).status, 'active', mode);
@@ -271,10 +271,10 @@ test('the /me hand-off is narrow: other routes and an unreachable Kiwoom still f
   const { addUser, fake } = setup();
   const b = addUser('b', 'KEY-B');
   fake.reply('/oauth2/token', refusedKey);
-  assert.equal((await b.get('/api/stocks/005930', 'TYPO')).status, 502);
+  assert.equal((await b.get('/api/stocks/005930', 'TYPO')).status, 422);
   fake.reply('/oauth2/token', new TypeError('fetch failed'));
   const r = await b.get('/api/me', 'TYPO');
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 503);
   assert.match(await errorOf(r), /키움 서버에 연결하지 못했습니다/);
 });
 

@@ -395,7 +395,7 @@ test('(1) an order whose log, summary or unknown message has no JSON form is ans
   assert.deepEqual(logged, Array(3).fill('[app] POST /api/orders/cancel Error'));
 });
 
-test('(2) a broker error whose refused cannot be read is unknown: sent once, answered 504, one unknown line', async () => {
+test('(2) a broker error whose refused cannot be read is unknown: sent once, answered 500, one unknown line', async () => {
   class Unreadable extends BrokerError {
     readonly answered = true;
     get refused(): boolean {
@@ -412,7 +412,7 @@ test('(2) a broker error whose refused cannot be read is unknown: sent once, ans
   });
   const { post, orderLog } = setup(t);
   const r = await post('/api/orders/cancel', CANCEL);
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   const body: any = await r.json();
   assert.equal(body.outcome, 'unknown');
   assert.equal(body.error, UNKNOWN);
@@ -420,7 +420,7 @@ test('(2) a broker error whose refused cannot be read is unknown: sent once, ans
   assert.deepEqual(lines(orderLog), [['unknown', null, '거절인지 알 수 없습니다']]);
 });
 
-test('(3) an error whose message is not text is unknown with a fixed message: sent once, answered 504, one unknown line', async () => {
+test('(3) an error whose message is not text is unknown with a fixed message: sent once, answered 500, one unknown line', async () => {
   const bigMessage = <E extends Error>(e: E) => Object.defineProperty(e, 'message', { value: 10n });
   // 거절이라고 답했어도 그 글을 읽을 수 없으면 거절로 적지 않는다
   for (const error of [bigMessage(new Error('x')), bigMessage(new TossError('x', true))]) {
@@ -431,7 +431,7 @@ test('(3) an error whose message is not text is unknown with a fixed message: se
     });
     const { post, orderLog } = setup(t);
     const r = await post('/api/orders/cancel', CANCEL);
-    assert.equal(r.status, 504, error.name);
+    assert.equal(r.status, 500, error.name);
     assert.equal(((await r.json()) as any).outcome, 'unknown', error.name);
     assert.equal(t.count.send, 1, error.name);
     assert.deepEqual(lines(orderLog), [['unknown', null, '알 수 없는 오류']], error.name);
@@ -612,7 +612,7 @@ test('a confirmed cancel is sent once and logged with the broker id', async () =
   assert.equal(entries[0].originalOrderNo, 'A-1');
 });
 
-test('a refused modify is logged rejected and answered 502', async () => {
+test('a refused modify is logged rejected and answered 422', async () => {
   const t = toss({
     send: async () => {
       throw new TossError('정정할 수 없는 주문입니다', true);
@@ -620,7 +620,7 @@ test('a refused modify is logged rejected and answered 502', async () => {
   });
   const { post, orderLog } = setup(t);
   const r = await post('/api/orders/modify', { orderNo: 'A-1', code: '005930', price: 70000, confirm: true });
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 422);
   const body: any = await r.json();
   assert.equal(body.outcome, 'rejected');
   assert.equal(body.error, '정정할 수 없는 주문입니다');
@@ -628,7 +628,7 @@ test('a refused modify is logged rejected and answered 502', async () => {
   assert.equal(orderLog.recent(1)[0].outcome, 'rejected');
 });
 
-test('an unknown result on a reservation is logged unknown, answered 504 and not sent again', async () => {
+test('an unknown result on a reservation is logged unknown, answered 500 and not sent again', async () => {
   const t = toss({
     send: async () => {
       throw new Error('연결이 끊겼습니다');
@@ -636,7 +636,7 @@ test('an unknown result on a reservation is logged unknown, answered 504 and not
   });
   const { post, orderLog } = setup(t);
   const r = await post('/api/reservations/buy', RESERVE);
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   const body: any = await r.json();
   assert.equal(body.error, t.prepared[0].unknownMessage);
   assert.equal(t.count.send, 1);
@@ -653,7 +653,7 @@ test('a broker error that is not a refusal is unknown, not rejected', async () =
   });
   const { post, orderLog } = setup(t);
   const r = await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930', confirm: true });
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   assert.equal(orderLog.recent(1)[0].outcome, 'unknown');
 });
 
@@ -707,7 +707,7 @@ test('a fill check or send that throws a value with no text form is still answer
   });
   const v = setup(u);
   const unknown = await v.post('/api/orders/buy', BUY);
-  assert.equal(unknown.status, 504);
+  assert.equal(unknown.status, 500);
   const [entry] = v.orderLog.recent(1);
   assert.equal(entry.outcome, 'unknown');
   assert.equal(entry.message, '알 수 없는 오류');
@@ -762,7 +762,7 @@ test('order messages and the log name the user broker', async () => {
   });
   const { post, orderLog } = setup(t);
   const r = await post('/api/orders/buy', BUY);
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   const body: any = await r.json();
   assert.ok(body.error.startsWith('토스 응답을 받지 못해'), body.error);
   assert.equal(orderLog.recent(1)[0].broker, 'toss');

@@ -668,7 +668,7 @@ export function createApp(deps: Deps) {
     if (err instanceof UnsupportedValueError) {
       return c.json({ error: err.message, code: 'NOT_SUPPORTED', broker: err.broker.id, feature: err.feature, allowed: err.allowed }, 400);
     }
-    if (err instanceof BrokerError) return c.json(err.body(), 502);
+    if (err instanceof BrokerError) return c.json(err.body(), err.refused ? 422 : 503);
     // 요청 헤더·본문은 찍지 않는다 (키가 들어 있음). 주소 대신 라우트 패턴, 메시지 대신 오류 이름만
     // (주소와 오류 메시지에 링크 토큰이 들어 있을 수 있다)
     console.error(`[app] ${c.req.method} ${routePath(c)} ${err.name}`);

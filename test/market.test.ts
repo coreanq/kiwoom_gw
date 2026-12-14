@@ -289,7 +289,7 @@ test('search returns at most 20 matches and says when there were more', async ()
 test('a failed stock list is not kept, so the next search tries again', async () => {
   const { get, fake } = setup();
   fake.reply('/api/dostk/stkinfo', { status: 500, body: { return_code: 1, return_msg: '[1999:예기치 못한 에러]' } });
-  assert.equal((await get('/api/stocks/search?q=SK')).status, 502);
+  assert.equal((await get('/api/stocks/search?q=SK')).status, 422);
   replyMarkets(fake);
   const body: any = await (await get('/api/stocks/search?q=SK')).json();
   assert.equal(body.items[0].code, '000660');

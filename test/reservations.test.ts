@@ -159,11 +159,11 @@ test('reservations report rejected and unknown like orders and are never resent'
   const { post, fake, orderLog, clock } = setup();
   fake.reply('/api/dostk/ordr', { body: { return_code: 20, return_msg: '[2000:예약주문 가능시간이 아닙니다]' } }, new Error('The operation was aborted due to timeout'));
   const rejected = await post('/api/reservations/buy', { code: '005930', qty: 1, type: 'limit', price: 299000, confirm: true });
-  assert.equal(rejected.status, 502);
+  assert.equal(rejected.status, 422);
   assert.equal(((await rejected.json()) as any).outcome, 'rejected');
   clock.now += 60_000;
   const unknown = await post('/api/reservations/sell', { code: '005930', qty: 1, type: 'market', confirm: true });
-  assert.equal(unknown.status, 504);
+  assert.equal(unknown.status, 500);
   const body: any = await unknown.json();
   assert.equal(body.outcome, 'unknown');
   assert.match(body.error, /reserved/);

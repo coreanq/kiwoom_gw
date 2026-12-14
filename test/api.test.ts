@@ -101,7 +101,7 @@ test('the app key is pinned only after Kiwoom accepts it, so a typo on first use
   assert.equal(store.getUser(user.id)!.keyPin, null, 'Kiwoom refused the key on /me, so it must not pin');
 
   fake.reply('/oauth2/token', { status: 400, body: { return_code: 3, return_msg: '[8001:앱키가 올바르지 않습니다]' } });
-  assert.equal((await withKey('TYPO')).status, 502);
+  assert.equal((await withKey('TYPO')).status, 422);
   assert.equal(store.getUser(user.id)!.keyPin, null, 'Kiwoom refused the key, so it must not pin');
 
   assert.equal((await withKey(APP_KEY)).status, 200);
@@ -119,11 +119,11 @@ test('balance says when it stopped at the page cap while Kiwoom had more', async
   assert.equal(body.truncated, true);
 });
 
-test('Kiwoom unreachable on a read is a 502 that says so, not a generic 500', async () => {
+test('Kiwoom unreachable on a read is a 503 that says so, not a generic 500', async () => {
   const { get, fake } = setup(['info']);
   fake.reply('/oauth2/token', new TypeError('fetch failed'));
   const r = await get('/api/stocks/005930');
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 503);
   assert.match(((await r.json()) as { error: string }).error, /키움 서버에 연결하지 못했습니다/);
 });
 
@@ -231,7 +231,7 @@ test('order timeout is never retried and is logged as unknown', async () => {
   const { post, fake, orderLog } = setup(['buy']);
   fake.reply('/api/dostk/ordr', new Error('The operation was aborted due to timeout'));
   const r = await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   const body: any = await r.json();
   assert.equal(body.outcome, 'unknown');
   assert.equal(fake.apiCalls().length, 1);
@@ -242,10 +242,42 @@ test('rejected order is logged with Kiwoom\'s message', async () => {
   const { post, fake, orderLog } = setup(['buy']);
   fake.reply('/api/dostk/ordr', { body: { return_code: 20, return_msg: '[2000:주문가능금액이 부족합니다]' } });
   const r = await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true });
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 422);
   const entry = orderLog.recent(1)[0];
   assert.equal(entry.outcome, 'rejected');
   assert.match(entry.message, /주문가능금액/);
+});
+
+test('the relay never answers 502 or 504: refused is 422, no answer is 503, unknown order is 500', async () => {
+  // Cloudflare 는 중계 서버의 502·504 를 제 응답으로 바꿔 버린다 (에이전트가 outcome 과 error 를 못 본다)
+  const { get, post, fake, orderLog } = setup();
+  const timeout = () => new Error('The operation was aborted due to timeout');
+  fake.reply('/api/dostk/ordr',
+    { body: { return_code: 20, return_msg: '[2000:주문가능금액이 부족합니다]' } }, timeout(),
+    { body: { return_code: 20, return_msg: '[2000:취소가능수량이 없습니다]' } }, timeout());
+  // 수량·주문번호를 바꿔 이중 주문 막기(409)에 걸리지 않게 한다
+  const orders = [
+    await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true }),
+    await post('/api/orders/buy', { code: '005930', qty: 2, type: 'market', confirm: true }),
+    await post('/api/orders/cancel', { orderNo: '0000123', code: '005930', confirm: true }),
+    await post('/api/orders/cancel', { orderNo: '0000124', code: '005930', confirm: true }),
+  ];
+  assert.deepEqual(orders.map((r) => r.status), [422, 500, 422, 500]);
+  const bodies: any[] = await Promise.all(orders.map((r) => r.json()));
+  assert.deepEqual(bodies.map((b) => [b.ok, b.outcome]), [[false, 'rejected'], [false, 'unknown'], [false, 'rejected'], [false, 'unknown']]);
+  assert.match(bodies[0].error, /주문가능금액이 부족합니다/);
+  assert.match(bodies[1].error, /접수 여부를 알 수 없습니다/);
+  assert.match(bodies[2].error, /취소가능수량이 없습니다/);
+  assert.match(bodies[3].error, /접수됐는지 알 수 없습니다/);
+  assert.deepEqual(orderLog.recent(4).map((e) => [e.side, e.outcome]), [['cancel', 'unknown'], ['cancel', 'rejected'], ['buy', 'unknown'], ['buy', 'rejected']]);
+
+  // 조회: 키움이 코드로 거절하면 422, 답하지 않거나(연결 실패) 거절 없이 답하면(HTTP 5xx) 503
+  fake.reply('/api/dostk/stkinfo', { body: { return_code: 1700, return_msg: 'x' } }, new TypeError('fetch failed'), { status: 502, body: { error: 'bad gateway' } });
+  const lookups = [await get('/api/stocks/005930'), await get('/api/stocks/005930'), await get('/api/stocks/005930')];
+  assert.deepEqual(lookups.map((r) => r.status), [422, 503, 503]);
+  assert.deepEqual(await lookups[0].json(), { error: '키움 오류: x', kiwoomCode: 1700 });
+  assert.deepEqual(await lookups[1].json(), { error: '키움 서버에 연결하지 못했습니다 (fetch failed)', kiwoomCode: null });
+  assert.deepEqual(await lookups[2].json(), { error: '키움 오류: HTTP 502', kiwoomCode: null });
 });
 
 test('keys, secrets and access tokens never reach logs or the order record', async () => {

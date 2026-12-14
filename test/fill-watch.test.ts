@@ -452,11 +452,11 @@ test('polling after a lost socket stops at the deadline even when each look is s
   assertClosed(server);
 });
 
-test('a rejected (502) or unknown (504) order with a wait closes the socket and answers as before', async () => {
+test('a rejected (422) or unknown (500) order with a wait closes the socket and answers as before', async () => {
   const rejected = setup();
   rejected.fake.reply('/api/dostk/ordr', { status: 200, body: { return_code: 20, return_msg: '[2000](RC4007:매수증거금이 부족합니다.)' } });
   const a = await rejected.post('/api/orders/buy', market());
-  assert.equal(a.status, 502);
+  assert.equal(a.status, 422);
   assert.equal(a.body.outcome, 'rejected');
   assert.equal(a.body.fill, undefined);
   assert.equal(rejected.ordrCalls().length, 1);
@@ -467,7 +467,7 @@ test('a rejected (502) or unknown (504) order with a wait closes the socket and 
   const unknown = setup();
   unknown.fake.reply('/api/dostk/ordr', new Error('The operation was aborted due to timeout'));
   const b = await unknown.post('/api/orders/buy', market());
-  assert.equal(b.status, 504);
+  assert.equal(b.status, 500);
   assert.equal(b.body.outcome, 'unknown');
   assert.equal(b.body.fill, undefined);
   assert.equal(unknown.ordrCalls().length, 1);

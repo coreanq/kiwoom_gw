@@ -168,11 +168,11 @@ test('expired token at LOGIN: re-issue once and retry', async () => {
   assert.equal(rest.tokenCalls().length, 2);
 });
 
-test('Kiwoom error during search becomes a 502 with its message', async () => {
+test('Kiwoom error during search becomes a 422 with its message', async () => {
   const { ws, post } = await setup();
   ws.searchError = '[1999:조건식이 없습니다]';
   const r = await post('/api/conditions/3/search');
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 422);
   assert.match(((await r.json()) as { error: string }).error, /조건식이 없습니다/);
 });
 

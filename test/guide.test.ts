@@ -83,7 +83,24 @@ test('the not-supported section names what cannot be done', () => {
 
 test('the errors section says what to do for each kind of failure', () => {
   const s = section('오류와 대처');
-  for (const re of [/400/, /401/, /403/, /409/, /502/, /504|unknown/, /종료 코드/, /다시 보내지|다시 주문하지/]) assert.match(s, re, String(re));
+  for (const re of [/400/, /401/, /403/, /409/, /422/, /500|unknown/, /종료 코드/, /다시 보내지|다시 주문하지/]) assert.match(s, re, String(re));
+});
+
+test('the errors section names 422, 503, 500 for an unknown order, and the rule for an answer the relay did not write', () => {
+  const s = section('오류와 대처');
+  assert.match(s, /\n- 종료 코드 1, 422: 키움이 거절했습니다[^\n]*"rejected"/, '422: the broker refused');
+  assert.match(s, /\n- 503: 키움이 답하지 않았습니다[^\n]*조회는[^\n]*다시/, '503: the broker did not answer, a lookup may be tried again');
+  assert.match(s, /\n- "outcome": "unknown" \(HTTP 500, 또는 종료 코드 3\): 접수 여부를 모릅니다\. 절대 다시 보내지 마세요/, 'an unknown order is 500 and is never resent');
+  const rule = s.split('\n- ').find((b) => b.startsWith('중계 서버가 쓰지 않은 응답'));
+  assert.ok(rule, 'the errors section has the rule for an answer the relay did not write');
+  for (const re of [/"cloudflare_error": true/, /502/, /504/, /520~527/, /HTML/, /Bad gateway/, /retryable/, /중계 서버의 답이 아닙니다/,
+    /--confirm/, /buy, sell, cancel, modify, reserve-\*/, /접수 여부를 모릅니다/, /다시 보내지/, /사용자에게/, /조회/]) assert.match(rule!, re, String(re));
+});
+
+test('the guide no longer says 502 or 504 come from the relay: only the rule for an answer it did not write names them', () => {
+  const lines = text.split('\n').filter((l) => /\b50[24]\b/.test(l));
+  assert.ok(lines.length > 0, 'the rule names 502 and 504');
+  for (const l of lines) assert.match(l, /^- 중계 서버가 쓰지 않은 응답/, l);
 });
 
 test('the recent additions section lists the new commands', () => {
@@ -186,7 +203,7 @@ test('the errors section gives the 403 reasons (permission, consent needed, susp
   assert.match(e403, /정지[^\n]*운영자/, 'suspended: contact the operator');
   assert.match(e403, /권한/, 'the permission 403 is still explained');
   assert.match(e403, /"이미 다른 사용자에게 등록되어 있습니다"[^\n]*다른 키로 다시 해 보지 말고[^\n]*운영자에게 문의/, 'key taken: no retry with other keys, contact the operator');
-  assert.ok(!s.split('\n- ').some((l) => /^503/.test(l)), 'the relay itself no longer answers 503');
+  assert.ok(s.split('\n- ').filter((l) => /^503/.test(l)).every((l) => /^503: 키움이 답하지 않았습니다/.test(l)), 'the relay answers 503 only when Kiwoom did not answer');
   assert.doesNotMatch(text, /겹쳐|키 다시 넣기/, 'no stopped-for-overlap rule or re-key link anywhere in the guide');
   assert.match(s, /notice[^\n]*그대로/, 'the notice text is told as it is');
   assert.match(reference, /notice/, 'the reference documents the notice field');

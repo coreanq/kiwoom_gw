@@ -98,11 +98,11 @@ test('me lists the broker and its feature table', async () => {
   assert.deepEqual(body.features.chart, ['minute:1', 'day']);
 });
 
-test('a Kiwoom error still answers 502 with kiwoomCode', async () => {
+test('a Kiwoom error still answers 422 with kiwoomCode', async () => {
   const { get, fake } = setup();
   fake.reply('/api/dostk/stkinfo', { body: { return_code: 1700, return_msg: 'x' } });
   const r = await get('/api/stocks/005930');
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 422);
   const body: any = await r.json();
   assert.deepEqual(Object.keys(body), ['error', 'kiwoomCode']);
   assert.deepEqual(body, { error: '키움 오류: x', kiwoomCode: 1700 });
@@ -260,11 +260,11 @@ test('a second identical confirmed order within 10 seconds is blocked before the
   assert.equal(orderLog.recent(10).length, 1);
 });
 
-test('a send that throws a non-refusal error is logged unknown, answered 504 and not retried', async () => {
+test('a send that throws a non-refusal error is logged unknown, answered 500 and not retried', async () => {
   const s = scripted(timeout);
   const { post, orderLog } = setup({ permissions: ['buy'], brokers: s.brokers });
   const r = await post('/api/orders/buy', BUY);
-  assert.equal(r.status, 504);
+  assert.equal(r.status, 500);
   const body: any = await r.json();
   assert.equal(body.outcome, 'unknown');
   assert.equal(body.error, '키움 응답을 받지 못해 주문 접수 여부를 알 수 없습니다. 잔고나 주문 내역을 먼저 확인하고, 다시 주문할지 사용자에게 물어보세요.');
@@ -277,13 +277,13 @@ test('a send that throws a non-refusal error is logged unknown, answered 504 and
   assert.equal(entry.message, 'timeout');
 });
 
-test('a send the broker refuses is logged rejected and answered 502', async () => {
+test('a send the broker refuses is logged rejected and answered 422', async () => {
   const s = scripted(async () => {
     throw new Refused('주문가능금액이 부족합니다');
   });
   const { post, orderLog } = setup({ permissions: ['buy'], brokers: s.brokers });
   const r = await post('/api/orders/buy', BUY);
-  assert.equal(r.status, 502);
+  assert.equal(r.status, 422);
   const body: any = await r.json();
   assert.equal(body.outcome, 'rejected');
   assert.equal(body.error, '주문가능금액이 부족합니다');
@@ -307,7 +307,7 @@ test('the session is closed after an accepted order and after a failed one', asy
   });
   assert.equal(s.count.fill, 1);
   assert.equal(s.count.close, 1);
-  assert.equal((await post('/api/orders/buy', { ...BUY, qty: 2 })).status, 504);
+  assert.equal((await post('/api/orders/buy', { ...BUY, qty: 2 })).status, 500);
   assert.equal(s.count.begin, 2);
   assert.equal(s.count.fill, 1);
   assert.equal(s.count.close, 2);

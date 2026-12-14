@@ -272,7 +272,7 @@ test('a timed-out order still blocks the same order for 10 seconds, so it is not
   const { post, fake } = setup(['buy']);
   const order = { code: '005930', qty: 1, type: 'market', confirm: true };
   fake.reply('/api/dostk/ordr', new Error('The operation was aborted due to timeout'));
-  assert.equal((await post('/api/orders/buy', order)).status, 504);
+  assert.equal((await post('/api/orders/buy', order)).status, 500);
   assert.equal((await post('/api/orders/buy', order)).status, 409);
   assert.equal(ordrCalls(fake).length, 1);
 });
@@ -415,10 +415,10 @@ test('cancel and modify report rejected and unknown like orders, and are never r
   const { post, fake, orderLog } = setup(['buy']);
   fake.reply('/api/dostk/ordr', { body: { return_code: 20, return_msg: '[2000:취소가능수량이 없습니다]' } }, new Error('The operation was aborted due to timeout'));
   const rejected = await post('/api/orders/cancel', { orderNo: '0000123', code: '005930', confirm: true });
-  assert.equal(rejected.status, 502);
+  assert.equal(rejected.status, 422);
   assert.equal(((await rejected.json()) as { outcome: string }).outcome, 'rejected');
   const unknown = await post('/api/orders/modify', { orderNo: '0000123', code: '005930', price: 74000, confirm: true });
-  assert.equal(unknown.status, 504);
+  assert.equal(unknown.status, 500);
   const body: any = await unknown.json();
   assert.equal(body.outcome, 'unknown');
   assert.match(body.error, /다시/);
