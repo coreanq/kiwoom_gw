@@ -94,7 +94,7 @@ export function guideText(origin: string, brokers: Brokers): string {
     return fs.length > 0 ? [`${b.name}에는 ${fs.map((f) => `${f}(${FEATURES[f]})`).join(', ')} 기능이 없습니다.`] : [];
   });
   const keys = '키움증권은 앱 키와 시크릿 키, 토스증권은 client_id 와 client_secret';
-  const applyToss = '토스증권은 운영자가 신청을 열었을 때만 신청서에서 고를 수 있습니다. 신청서에 증권사 선택이 없으면 키움증권 신청서이니, 토스증권을 쓰려면 운영자에게 문의하세요.';
+  const applyToss = '토스증권은 운영자가 신청을 열었을 때만 신청서에서 고를 수 있습니다. 신청서에 토스증권이 "지금은 신청을 받지 않습니다" 로 나오면 키움증권 신청만 받는 것이니, 토스증권을 쓰려면 운영자에게 문의하세요.';
   const which = `"어느 증권사를 연결할까요? ${names(', ')}"`;
   return `${kt('# 키움 중계 서버 사용법 (AI 에이전트용: Muse, Grok Bot 등)', `# 중계 서버 사용법 (${names('·')}, AI 에이전트용: Muse, Grok Bot 등)`)}
 

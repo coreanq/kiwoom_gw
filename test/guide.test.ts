@@ -732,7 +732,7 @@ test('README: wherever it says how to sign up, Toss is offered only when the ope
   const quick = docSection(readme, '## 바로 써 보기');
   assert.doesNotMatch(quick, /증권사를 골라 신청/);
   assert.match(quick, /^1\. [^\n]*어느 증권사인지 묻습니다[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만 신청서에서 고를 수 있습니다/m, 'the agent\'s question is qualified at once');
-  assert.match(quick, /^2\. [^\n]*신청서에 증권사 선택이 없으면 키움증권 신청서/m);
+  assert.match(quick, /^2\. [^\n]*토스증권이 "지금은 신청을 받지 않습니다" 로 나오면 키움증권 신청만 받습니다/m);
   const agents = docSection(readme, '### 쓸 수 있는 AI 에이전트');
   assert.match(agents, /다른 증권사도 쓰려면[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만/);
   const first = docSection(readme, '### 처음 한 번: 연결하기');

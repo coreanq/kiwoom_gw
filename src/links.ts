@@ -20,7 +20,7 @@ import { AuthError, BROKER_UNAVAILABLE_MESSAGE, modeUnavailableMessage } from '.
 import { BrokerError, type Broker, type Brokers, type Notice } from './brokers/types.ts';
 import { consentMatches } from './consent.ts';
 import { contactLine } from './link-mail.ts';
-import { inviteRevealPage } from './pages.ts';
+import { brokerMark, inviteRevealPage } from './pages.ts';
 import {
   accountPickPage, confirmedPage, consentPage, keyEntryPage, linkActionPage, publicMessagePage, type ConsentValues, type KeyLinkKind,
 } from './public-pages.ts';
@@ -113,9 +113,9 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     }
     const broker = d.brokers[user.broker];
     if (!broker) return message(c, 403, '링크', BROKER_UNAVAILABLE_MESSAGE);
-    if (kind === 'consent') return page(c, consentPage(user, broker));
+    if (kind === 'consent') return page(c, consentPage(user, broker, brokerMark(broker, d.brokers)));
     if (!broker.modes.includes(user.mode)) return message(c, 403, '링크', modeUnavailableMessage(broker, user.mode));
-    return page(c, keyEntryPage(kind, user, broker, d.serverIp));
+    return page(c, keyEntryPage(kind, user, broker, d.serverIp, brokerMark(broker, d.brokers)));
   };
 
   const act = async (c: Context) => {
@@ -134,7 +134,7 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
       if (pendingFull(d.store)) return message(c, 503, '신청 확인', PENDING_FULL);
       if (!d.store.useLink(raw, kind)) return gone(c, 410);
       d.store.confirmApplication(application.id);
-      return page(c, confirmedPage(applied.keyEntry.texts, application.mode, d.serverIp));
+      return page(c, confirmedPage(applied.keyEntry.texts, application.mode, d.serverIp, brokerMark(applied, d.brokers)));
     }
     if (application && kind === 'cancel') {
       if (!d.store.useLink(raw, kind)) return gone(c, 410);
@@ -172,10 +172,11 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     const broker = d.brokers[now.user.broker];
     if (!broker) return message(c, 403, '링크', BROKER_UNAVAILABLE_MESSAGE);
     const consent = readConsent(form, broker.notice);
+    const mark = brokerMark(broker, d.brokers);
 
     if (kind === 'consent') {
       const missing = consentError(consent, broker.notice);
-      if (missing) return page(c, consentPage(now.user, broker, consent, missing), 400);
+      if (missing) return page(c, consentPage(now.user, broker, mark, consent, missing), 400);
       if (!d.store.useLink(raw, kind)) return gone(c, 410);
       d.store.updateUser(now.user.id, { consent: consentNow(broker) });
       return message(c, 200, '동의 기록', '동의를 기록했습니다. 지금 쓰는 통합 키를 그대로 쓰면 됩니다.');
@@ -187,7 +188,7 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     // 키 입력: 동의 → 키 형식 → 묶인 키와 다른 키 → 증권사 토큰 발급으로 증명 → (계좌 목록) → 다른 사용자에게 묶인 키 → (계좌 고르기)
     // 동의는 그 증권사 고지의 지금 판 동의가 없을 때만 받는다 (신청 때 동의했으면 승인 때 옮겨져 있다)
     const askConsent = !consentMatches(now.user.consent, broker);
-    const reshow = (u: User, error: string, status: 400 | 503 = 400) => page(c, keyEntryPage(kind, u, broker, d.serverIp, consent, error), status);
+    const reshow = (u: User, error: string, status: 400 | 503 = 400) => page(c, keyEntryPage(kind, u, broker, d.serverIp, mark, consent, error), status);
     const missing = askConsent ? consentError(consent, broker.notice) : null;
     if (missing) return reshow(now.user, missing);
     const keys = broker.keyEntry.read(form);
@@ -248,7 +249,7 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
           for (const id of consent.notices) hidden.push([`notice_${id}`, 'on']);
           hidden.push(['privacy', 'on'], ['age', 'on']);
         }
-        return page(c, accountPickPage(kind, u, hidden, accounts, error), error ? 400 : 200);
+        return page(c, accountPickPage(kind, u, hidden, accounts, mark, error), error ? 400 : 200);
       };
       if (picked !== '') {
         // 고른 계좌를 더한 조각도 parseCreds 가 받아야 한다: 아니면 아무것도 쓰지 않고 계좌 거절
@@ -265,7 +266,7 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     if (token === null) return gone(c, 410);
     broker.dropUser(u.id);
     const combined = `${token}.${parts.join('.')}`;
-    return page(c, inviteRevealPage(u, broker, combined, d.publicOrigin, d.serverIp, parts.length > keys.parts.length), 200, { copyScript: true });
+    return page(c, inviteRevealPage(u, broker, combined, d.publicOrigin, d.serverIp, mark, parts.length > keys.parts.length), 200, { copyScript: true });
   };
 
   for (const path of ['/l/:token', '/invite/:token']) {

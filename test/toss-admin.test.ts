@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, PERMISSIONS, type ApplicationInput, type Mode, type User } from '../src/store.ts';
@@ -245,13 +245,15 @@ test('switching a Kiwoom user to Toss: the old combined key answers 401 without 
   // 메일의 링크: 토스 키 입력 화면 (토스 고지 동의를 다시 받는다) → 토스 통합 키
   const raw = s.tokenIn(m)!;
   const keyPage = await (await s.app.request(`/l/${raw}`)).text();
-  assert.ok(keyPage.includes('<title>토스 중계 서버 통합 키 만들기</title>'));
+  assert.ok(keyPage.includes('<title>중계 서버 통합 키 만들기</title>'));
+  assert.ok(keyPage.includes('<p class="broker-tag">증권사: 토스증권</p><h1>'), 'the key page says which broker it is for');
   assert.ok(keyPage.includes('name="clientId"'));
   assert.ok(keyPage.includes('name="notice_real-only"'), 'the Toss notice, since the consent was cleared');
   const reveal = await s.linkPost(`/l/${raw}`, { clientId: TOSS_ID, clientSecret: TOSS_SECRET, ...consentForm(TOSS_NOTICE.items) });
   assert.equal(reveal.status, 200);
   const html = await reveal.text();
-  assert.ok(html.includes('<title>토스 중계 서버 통합 키</title>'));
+  assert.ok(html.includes('<title>중계 서버 통합 키</title>'));
+  assert.ok(html.includes('<p class="broker-tag">증권사: 토스증권</p><h1>'), 'the combined key page says which broker it is for');
   const combined = /id="combined-key"[^>]*>([^<]+)</.exec(html)![1];
   const me = await s.call(`Bearer ${combined}`);
   assert.equal(me.status, 200);
@@ -435,12 +437,12 @@ test('the Toss apply switch opens and closes Toss on the public form; a bad valu
   assert.equal((await s.post('/admin/apply/toss', { open: 'on' }, 'https://evil.test')).status, 403);
   assert.equal((await s.post('/admin/apply/toss', { open: 'maybe' })).status, 400);
   assert.equal(s.store.meta().tossApplyOpen, false);
-  assert.ok(!(await (await s.app.request('/apply?broker=toss')).text()).includes('토스 중계 서버 사용 신청'));
+  assert.ok(!(await (await s.app.request('/apply?broker=toss')).text()).includes('토스증권으로 신청하기'));
 
   assert.equal((await s.post('/admin/apply/toss', { open: 'on' })).status, 303);
   assert.equal(s.store.meta().tossApplyOpen, true);
   assert.ok((await s.adminHtml()).includes('토스증권 신청: 받는 중'));
-  assert.ok((await (await s.app.request('/apply?broker=toss')).text()).includes('<title>토스 중계 서버 사용 신청</title>'));
+  assert.ok((await (await s.app.request('/apply?broker=toss')).text()).includes('<button>토스증권으로 신청하기</button>'));
   assert.equal((await s.post('/admin/apply/toss', { open: 'off' })).status, 303);
   assert.equal(s.store.meta().tossApplyOpen, false);
 
@@ -554,7 +556,7 @@ test('a consent link whose user is switched to another broker while the form is 
   const { user: t } = s.user('toss');
   s.store.updateUser(t.id, { consent: null });
   const raw = s.store.createLink('consent', { userId: t.id }, DAY);
-  assert.ok((await (await s.app.request(`/l/${raw}`)).text()).includes('<title>토스 중계 서버 고지 확인</title>'), 'the consent page names the Toss relay server');
+  assert.ok((await (await s.app.request(`/l/${raw}`)).text()).includes('<title>중계 서버 고지 확인</title>'), 'the consent page is named after the server');
   // 본문을 둘로 나눠 보내고 둘째 조각을 붙잡는다. content-length 를 주면 bodyLimit 은 본문을 미리 읽지 않고, 링크 처리가 본문을 읽는 동안 기다린다
   const gate = held();
   let reading = false;
@@ -782,7 +784,7 @@ test('on a server without Toss the admin page has no button to turn Toss applica
   assert.ok(html.includes('<b class="warn">토스 (이 서버에 없음)</b>'), 'user card and application');
   assert.ok(!html.includes('toss (이 서버에 없음)'));
   assert.ok(cardOf(html, t.id).includes('토스 키 안 묶임'));
-  assert.ok(html.includes(`<td>토스</td><td>${t.name}</td>`), 'order table');
+  assert.ok(html.includes(`<td>토스</td><td><a href="/admin/users/${t.id}/orders">${t.name}</a></td>`), 'order table');
   const invite = await s.post(`/admin/users/${t.id}/invite`);
   assert.equal(invite.status, 400);
   assert.ok((await invite.text()).includes('이 서버에 연결되지 않은 증권사(토스)입니다.'));
@@ -804,4 +806,177 @@ test('switching says that orders and reservations already placed at the old brok
   // 메일이 없는 사용자: 결과 화면에는 그래도 있다
   const page2 = await (await s.post(`/admin/users/${t.id}/broker`, { broker: 'kiwoom', mode: 'mock', confirm: 'on' })).text();
   assert.ok(page2.includes(LEFT_TOSS));
+});
+
+// ── 증권사별 사용자 구역, 사용자별 주문 기록 ─────────────
+
+function logLine(u: User, broker: 'kiwoom' | 'toss', orderNo: string, outcome: OrderEntry['outcome'] = 'accepted', at = T0): OrderEntry {
+  return {
+    at: new Date(at).toISOString(), userId: u.id, userName: u.name, email: u.email, mode: u.mode, broker,
+    side: 'buy', code: '005930', qty: 1, type: 'market', price: null, outcome, orderNo, message: '',
+  };
+}
+
+function sectionOf(html: string, id: string): string {
+  const start = html.indexOf(`<section id="broker-${id}">`);
+  assert.ok(start >= 0, `section of ${id}`);
+  return html.slice(start, html.indexOf('</section>', start));
+}
+
+const adminGet = (s: ReturnType<typeof setup>, path: string, jwt = 'good') => s.app.request(path, { headers: { 'cf-access-jwt-assertion': jwt } });
+
+test('the admin page puts each user under their broker, with the count, the add form of that broker at the end, and links to the sections', async () => {
+  const s = setup();
+  const { user: k1 } = s.user('kiwoom');
+  const { user: k2 } = s.user('kiwoom');
+  const { user: t1 } = s.user('toss');
+  s.store.updateUser(k2.id, { status: 'suspended' });
+  const html = await s.adminHtml();
+  assert.ok(html.includes('<h2>사용자 (전체 3명)</h2>'));
+  assert.ok(html.includes('<a href="#broker-kiwoom">키움증권 사용자 2명</a> · <a href="#broker-toss">토스증권 사용자 1명</a> · <a href="#orders">주문 기록</a>'));
+  const kiwoom = sectionOf(html, 'kiwoom');
+  const toss = sectionOf(html, 'toss');
+  assert.ok(html.indexOf('<section id="broker-kiwoom">') < html.indexOf('<section id="broker-toss">'));
+  assert.ok(kiwoom.includes('<h3>키움증권<span class="muted">사용자 2명 (정지 1명)</span></h3>'));
+  assert.ok(toss.includes('<h3>토스증권<span class="muted">사용자 1명</span></h3>'));
+  for (const u of [k1, k2]) {
+    assert.ok(kiwoom.includes(`action="/admin/users/${u.id}"`), 'a Kiwoom user under Kiwoom');
+    assert.ok(!toss.includes(`action="/admin/users/${u.id}"`), 'not under Toss');
+  }
+  assert.ok(toss.includes(`action="/admin/users/${t1.id}"`) && !kiwoom.includes(`action="/admin/users/${t1.id}"`), 'the Toss user under Toss only');
+  assert.ok(kiwoom.includes('<b>사용자 추가 (키움증권)</b>') && !kiwoom.includes('<b>사용자 추가 (토스증권)</b>'));
+  assert.ok(toss.includes('<b>사용자 추가 (토스증권)</b>') && !toss.includes('<b>사용자 추가 (키움증권)</b>'));
+  assert.ok(kiwoom.lastIndexOf('action="/admin/users/') < kiwoom.indexOf('<b>사용자 추가 (키움증권)</b>'), 'the add form comes after the cards');
+});
+
+test('a broker with no user still has its section and add form; a broker not on this server has a section only while it has users, and no add form', async () => {
+  const both = await setup().adminHtml();
+  assert.ok(both.includes('<h2>사용자 (전체 0명)</h2>'));
+  for (const id of ['kiwoom', 'toss']) assert.ok(sectionOf(both, id).includes('이 증권사의 사용자가 없습니다.'), id);
+  assert.ok(sectionOf(both, 'toss').includes('<b>사용자 추가 (토스증권)</b>'));
+
+  const only = setup({ only: 'kiwoom' });
+  assert.ok(!(await only.adminHtml()).includes('id="broker-toss"'), 'no Toss section without Toss users');
+  const stray = only.user('toss').user;
+  const html = await only.adminHtml();
+  const toss = sectionOf(html, 'toss');
+  assert.ok(toss.includes('<h3><b class="warn">토스 (이 서버에 없음)</b><span class="muted">사용자 1명</span></h3>'));
+  assert.ok(toss.includes(`action="/admin/users/${stray.id}"`));
+  assert.ok(!html.includes('사용자 추가 (토스증권)'), 'no Toss add form on a server without Toss');
+  assert.ok(html.includes('<a href="#broker-toss">토스 사용자 1명</a>'));
+});
+
+test('each user has their own order log page: only their lines, both brokers of a switched user, the count on the card, and the name in the all-users table links to it', async () => {
+  const s = setup();
+  const { user: a } = s.user('kiwoom', { email: 'a@example.com' });
+  const { user: b } = s.user('kiwoom', { email: 'b@example.com' });
+  s.orderLog.append(logLine(a, 'kiwoom', 'A-1'));
+  s.orderLog.append(logLine(b, 'kiwoom', 'B-1'));
+  s.orderLog.append(logLine(a, 'toss', 'A-2', 'unknown', T0 + 60_000));
+  s.orderLog.append(logLine(a, 'toss', 'A-3', 'rejected', T0 + 120_000));
+
+  const admin = await s.adminHtml();
+  assert.ok(cardOf(admin, a.id).includes(`<a href="/admin/users/${a.id}/orders">주문 기록 3건</a>`));
+  assert.ok(cardOf(admin, b.id).includes(`<a href="/admin/users/${b.id}/orders">주문 기록 1건</a>`));
+  assert.ok(admin.includes('<h2 id="orders">주문 기록 (모든 사용자, 최근 100건)</h2>'));
+  assert.ok(admin.includes(`<td><a href="/admin/users/${b.id}/orders">${b.name}</a></td><td>b@example.com</td>`));
+
+  const r = await adminGet(s, `/admin/users/${a.id}/orders`);
+  assert.equal(r.status, 200);
+  const page = await r.text();
+  assert.ok(page.includes(`<title>주문 기록: ${a.name}</title>`));
+  assert.ok(page.includes('메일 a@example.com · 키움증권 · 모의투자'));
+  assert.ok(page.includes('전체 3건 · 접수 1건 · 거절 1건 · <b class="warn">확인 필요 1건</b>'));
+  for (const no of ['A-1', 'A-2', 'A-3']) assert.ok(page.includes(`<td>${no}</td>`), no);
+  assert.ok(!page.includes('B-1') && !page.includes('b@example.com'), "none of the other user's lines");
+  assert.ok(page.indexOf('A-3') < page.indexOf('A-2') && page.indexOf('A-2') < page.indexOf('A-1'), 'newest first');
+  assert.ok(page.includes('<td>키움</td>') && page.includes('<td>토스</td>'), 'the lines of both brokers');
+  assert.ok(!page.includes('<th>사용자</th>'), 'no user column on a one-user page');
+  assert.ok(page.includes('<a href="/admin">관리 화면으로 돌아가기</a>'));
+
+  const other = await (await adminGet(s, `/admin/users/${b.id}/orders`)).text();
+  assert.ok(other.includes('B-1') && !other.includes('A-1'));
+  assert.ok(other.includes('전체 1건 · 접수 1건 · 거절 0건 · 확인 필요 0건'));
+});
+
+test('the order log page of a user needs the admin login, answers 404 for an id with no user and no lines, and still shows the lines of a deleted user', async () => {
+  const s = setup();
+  const { user: a } = s.user('kiwoom', { email: 'a@example.com' });
+  const { user: quiet } = s.user('kiwoom');
+  s.orderLog.append(logLine(a, 'kiwoom', 'A-1'));
+  assert.equal((await adminGet(s, `/admin/users/${a.id}/orders`, 'bad')).status, 403);
+  assert.equal((await s.app.request(`/admin/users/${a.id}/orders`)).status, 403);
+  assert.equal((await adminGet(s, '/admin/users/nope/orders')).status, 404);
+
+  const none = await adminGet(s, `/admin/users/${quiet.id}/orders`);
+  assert.equal(none.status, 200);
+  const empty = await none.text();
+  assert.ok(empty.includes('전체 0건') && empty.includes('아직 주문이 없습니다.'));
+
+  assert.equal((await s.post(`/admin/users/${a.id}/delete`, { confirm: 'on' })).status, 303);
+  const gone = await adminGet(s, `/admin/users/${a.id}/orders`);
+  assert.equal(gone.status, 200);
+  const page = await gone.text();
+  assert.ok(page.includes(`<h1>주문 기록: ${a.name}</h1>`), 'the name comes from the lines');
+  assert.ok(page.includes('<b class="warn">삭제된 사용자입니다.</b>') && page.includes('<td>A-1</td>'));
+});
+
+test('OrderLog.forUser gives the newest lines of one user up to the limit with the total, and both readers skip a line that cannot be read', () => {
+  const s = setup();
+  const { user: a } = s.user('kiwoom');
+  const { user: b } = s.user('kiwoom');
+  for (let i = 1; i <= 5; i++) s.orderLog.append(logLine(a, 'kiwoom', `A-${i}`, 'accepted', T0 + i));
+  appendFileSync(s.ordersFile, 'not json\n');
+  s.orderLog.append(logLine(b, 'kiwoom', 'B-1'));
+  const { orders, total } = s.orderLog.forUser(a.id, 2);
+  assert.deepEqual(orders.map((o) => o.orderNo), ['A-5', 'A-4']);
+  assert.equal(total, 5);
+  assert.deepEqual(s.orderLog.forUser('nobody', 10), { orders: [], total: 0 });
+  assert.deepEqual([...s.orderLog.countsByUser()].sort(), [[a.id, 5], [b.id, 1]].sort());
+});
+
+test('a user page that shows fewer lines than the user has says how many of the total it shows', async () => {
+  const s = setup();
+  const { user: a } = s.user('kiwoom');
+  for (let i = 0; i < 501; i++) s.orderLog.append(logLine(a, 'kiwoom', `N-${i}`, 'accepted', T0 + i));
+  const page = await (await adminGet(s, `/admin/users/${a.id}/orders`)).text();
+  assert.ok(page.includes('전체 501건 중 최근 500건'));
+  assert.ok(page.includes('<td>N-500</td>') && !page.includes('<td>N-0</td>'), 'the oldest line is the one left out');
+});
+
+// ── 증권사가 늘어도 같은 모양: 화면의 증권사 표시 ─────────
+
+test('on a server with more than one broker the key, consent and application-received pages are named after the server and say which broker they are for; on a Kiwoom-only server they are as before', async () => {
+  const s = setup();
+  const k = s.store.createUser({ name: '키움사람', mode: 'mock', permissions: ['info'], broker: 'kiwoom' });
+  const keyPage = await (await s.app.request(`/l/${s.store.createLink('invite', { userId: k.id }, DAY)}`)).text();
+  assert.ok(keyPage.includes('<title>중계 서버 통합 키 만들기</title>'));
+  assert.ok(keyPage.includes('<p class="broker-tag">증권사: 키움증권</p><h1>'));
+  const consent = await (await s.app.request(`/l/${s.store.createLink('consent', { userId: k.id }, DAY)}`)).text();
+  assert.ok(consent.includes('<title>중계 서버 고지 확인</title>') && consent.includes('<p class="broker-tag">증권사: 키움증권</p><h1>'));
+  const { user: t } = s.user('toss');
+  s.store.updateUser(t.id, { consent: null });
+  const tossConsentPage = await (await s.app.request(`/l/${s.store.createLink('consent', { userId: t.id }, DAY)}`)).text();
+  assert.ok(tossConsentPage.includes('<p class="broker-tag">증권사: 토스증권</p><h1>'));
+
+  const only = setup({ only: 'kiwoom' });
+  const k2 = only.store.createUser({ name: '키움사람', mode: 'mock', permissions: ['info'], broker: 'kiwoom' });
+  const oldKey = await (await only.app.request(`/l/${only.store.createLink('invite', { userId: k2.id }, DAY)}`)).text();
+  assert.ok(oldKey.includes('<title>키움 중계 서버 통합 키 만들기</title>'));
+  const oldConsent = await (await only.app.request(`/l/${only.store.createLink('consent', { userId: k2.id }, DAY)}`)).text();
+  assert.ok(oldConsent.includes('<title>키움 중계 서버 고지 확인</title>'));
+  for (const html of [oldKey, oldConsent]) assert.ok(!html.includes('class="broker-tag"'), 'no broker mark with one broker');
+});
+
+test('the broker switch forms of a user card are folded under one line that names the other brokers, and a server with one broker has no such line', async () => {
+  const s = setup();
+  const { user: k } = s.user('kiwoom');
+  const card = cardOf(await s.adminHtml(), k.id);
+  const fold = card.indexOf('<details><summary>증권사 바꾸기 (토스증권)</summary>');
+  assert.ok(fold >= 0, 'the fold');
+  const form = card.indexOf(`action="/admin/users/${k.id}/broker"`);
+  assert.ok(form > fold && form < card.indexOf('</details>'), 'the switch form is inside the fold');
+  const only = setup({ only: 'kiwoom' });
+  const { user: k2 } = only.user('kiwoom');
+  assert.ok(!cardOf(await only.adminHtml(), k2.id).includes('<details>'));
 });

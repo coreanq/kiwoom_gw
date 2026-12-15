@@ -69,13 +69,16 @@ export function tossApplyBlockers(d: OpenDeps & Pick<PublicDeps, 'brokers'>): st
 }
 
 /**
- * 신청서에서 고를 수 있는 증권사 (GET, POST, 마지막 await 뒤에 같은 판단): 키움, 그리고 토스 신청이 열렸으면 토스.
- * 첫째(키움)가 기본: 증권사 칸이 없는 신청서(토스가 닫혀 있을 때의 예전 신청서)는 키움으로 받는다
+ * 신청서에서 고를 수 있는 증권사 (GET, POST, 마지막 await 뒤에 같은 판단): 이 서버의 증권사를 정해진 차례(BROKER_IDS)로.
+ * 토스는 토스 신청이 열렸을 때만. 증권사를 더하면 여기에 저절로 나온다 (그 증권사의 신청을 따로 여닫으려면 여기에 조건을 더한다).
+ * 첫째(키움)가 기본: 증권사 칸이 없는 신청서(증권사가 키움 하나뿐인 서버의 신청서)는 키움으로 받는다
  */
 function offeredBrokers(d: PublicDeps): ApplyBroker[] {
   const offered: ApplyBroker[] = [];
-  if (d.brokers.kiwoom) offered.push(d.brokers.kiwoom);
-  if (d.brokers.toss && tossApplyBlockers(d).length === 0) offered.push(d.brokers.toss);
+  for (const id of BROKER_IDS) {
+    const b = d.brokers[id];
+    if (b && (id !== 'toss' || tossApplyBlockers(d).length === 0)) offered.push(b);
+  }
   return offered;
 }
 
@@ -226,15 +229,12 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
     return null;
   };
 
-  /** 증권사를 고를 수 있으면(둘 이상) 그 목록, 아니면 null (키움만 받을 때는 예전 신청서 그대로) */
-  const choiceOf = (offered: ApplyBroker[]) => (offered.length > 1 ? offered : null);
-
   // ?broker= 로 고른 증권사의 신청서. 고를 수 없는 값이면 첫째(키움) 신청서
   r.get('/apply', (c) => {
     const offered = offeredBrokers(d);
     if (!applyOpen(d) || offered.length === 0) return applyClosed(c, 200);
     const broker = offered.find((b) => b.id === c.req.query('broker')) ?? offered[0];
-    return page(c, applyFormPage(siteKey, broker, choiceOf(offered)), 200, { turnstile: true });
+    return page(c, applyFormPage(siteKey, broker, offered, d.brokers), 200, { turnstile: true });
   });
   r.get('/apply/sent', (c) => page(c, sentPage()));
   r.get('/recover', (c) => (recoverOpen(d) ? page(c, recoverFormPage(siteKey, d.brokers), 200, { turnstile: true }) : recoverClosed(c, 200)));
@@ -251,7 +251,7 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
     if (picked === 'closed') return brokerClosed(c);
     const broker = picked ?? offered[0];
     const { values, modeOk } = readApply(form, broker);
-    const reshow = (error: string) => page(c, applyFormPage(siteKey, broker, choiceOf(offered), fitEmail(values), error), 400, { turnstile: true });
+    const reshow = (error: string) => page(c, applyFormPage(siteKey, broker, offered, d.brokers, fitEmail(values), error), 400, { turnstile: true });
     if (picked === null) return reshow('신청할 증권사를 고르세요.');
     const invalid = applyError(values, modeOk, broker);
     if (invalid) return reshow(invalid);

@@ -10,7 +10,7 @@
 import type { Broker, Brokers, KeyTexts, Notice } from './brokers/types.ts';
 import { consentMatches } from './consent.ts';
 import { AGE_TEXT, PRIVACY_CONSENT_TEXT, PRIVACY_ITEMS } from './notice.ts';
-import { defaultMode, esc, INVITE_CSS, layout, MODE_LABELS, PERMISSION_LABELS, serverName } from './pages.ts';
+import { brokerMark, defaultMode, esc, INVITE_CSS, layout, MODE_LABELS, PERMISSION_LABELS, serverName, type BrokerMark } from './pages.ts';
 import type { Mode, Permission, User } from './store.ts';
 
 const PUBLIC_CSS = `${INVITE_CSS}
@@ -22,6 +22,13 @@ input[type=email],input[type=text]{font-family:var(--sans)}
 input.mono{font-family:var(--mono)}
 .help{color:var(--muted);font-size:13px;line-height:1.5;margin:-12px 0 18px}
 .cf-turnstile{margin:0 0 12px}
+.brokers{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:10px;margin:0 0 10px}
+.brokers>*{display:block;border:1.5px solid #c6ccd5;border-radius:10px;padding:12px 14px;font-size:17px;font-weight:700;line-height:1.4;color:var(--ink);text-decoration:none}
+.brokers small{display:block;font-size:13px;font-weight:400;color:var(--muted)}
+.brokers .on{border-color:var(--act);border-width:2.5px;background:#e5edfb;color:var(--act)}
+.brokers .on small{color:var(--act);font-weight:700}
+.brokers a:hover{border-color:var(--act)}
+.brokers .off{border-style:dashed;background:var(--surface);color:var(--muted);font-weight:400}
 `;
 
 const TURNSTILE_SCRIPT = '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
@@ -63,28 +70,39 @@ function emptyApply(broker: ApplyBroker): ApplyValues {
 }
 
 /**
- * 고를 수 있는 증권사가 둘 이상일 때만: 증권사 고르기 (링크. 첫째 증권사는 /apply, 나머지는 /apply?broker=..) 와 고른 증권사의 숨은 칸.
+ * 이 서버에 증권사가 둘 이상일 때만: 어느 증권사의 신청서인지 (고른 증권사는 강조, 고를 수 있는 다른 증권사는 링크,
+ * 신청을 받지 않는 증권사는 흐리게) 와 고른 증권사의 숨은 칸. 링크의 첫째 증권사는 /apply, 나머지는 /apply?broker=..
  * 스크립트 없이 증권사마다 신청서를 서버가 그린다 (고지·모드·권한이 증권사마다 다르다)
  */
-function brokerChoice(broker: ApplyBroker, choice: readonly ApplyBroker[] | null): string {
-  if (!choice || choice.length < 2) return '';
-  const href = (b: ApplyBroker) => (b.id === choice[0].id ? '/apply' : `/apply?broker=${encodeURIComponent(b.id)}`);
-  const items = choice.map((b) => (b.id === broker.id ? `<b>${esc(b.name)}</b>` : `<a href="${esc(href(b))}">${esc(b.name)}</a>`)).join(' · ');
-  return `<fieldset><legend>증권사</legend>
-<p>${items}</p>
-<p class="note">증권사 이름을 누르면 그 증권사의 신청서로 바뀝니다. 메일 주소 하나로는 증권사 하나만 신청할 수 있습니다.</p>
+function brokerChoice(broker: ApplyBroker, offered: readonly ApplyBroker[], brokers: Brokers): string {
+  const all = Object.values(brokers).filter((b): b is Broker<any> => !!b);
+  if (all.length < 2) return '';
+  const href = (id: string) => (id === offered[0]?.id ? '/apply' : `/apply?broker=${encodeURIComponent(id)}`);
+  const items = all.map((b) => {
+    if (b.id === broker.id) return `<span class="on" aria-current="true">${esc(b.name)}<small>선택됨: 이 신청서</small></span>`;
+    if (offered.some((o) => o.id === b.id)) return `<a href="${esc(href(b.id))}">${esc(b.name)}<small>이 증권사로 바꾸기</small></a>`;
+    return `<span class="off">${esc(b.name)}<small>지금은 신청을 받지 않습니다</small></span>`;
+  });
+  const others = offered.length > 1
+    ? '다른 증권사를 누르면 그 증권사의 신청서로 바뀌고 적은 내용은 지워지니, 증권사부터 고르세요.'
+    : `지금은 ${esc(broker.name)} 신청만 받습니다.`;
+  return `<fieldset><legend>신청할 증권사</legend>
+<div class="brokers">${items.join('')}</div>
+<p class="note">이 신청서는 <b>${esc(broker.name)}</b> 신청서입니다. ${others} 메일 주소 하나로는 증권사 하나만 신청할 수 있습니다.</p>
 </fieldset>
 <input type="hidden" name="broker" value="${esc(broker.id)}">
 `;
 }
 
 /**
- * broker: 신청하는 증권사 (모드·권한·고지·서버 이름은 그 증권사 것). choice: 고를 수 있는 증권사 (둘 이상일 때만 고르기를 보여 준다).
- * 고를 것이 없으면 증권사 고르기 없이 그 증권사의 신청서만 (키움만 받을 때는 예전 신청서 그대로)
+ * broker: 신청하는 증권사 (모드·권한·고지는 그 증권사 것). offered: 지금 신청을 받는 증권사. brokers: 이 서버의 증권사.
+ * 제목은 서버 이름(serverName)이고, 증권사가 둘 이상인 서버에서는 어느 증권사의 신청서인지 따로 보여 준다 (brokerChoice).
+ * 증권사가 키움 하나뿐인 서버는 예전 신청서 그대로
  */
-export function applyFormPage(siteKey: string, broker: ApplyBroker, choice: readonly ApplyBroker[] | null, values?: ApplyValues, error?: string): string {
+export function applyFormPage(siteKey: string, broker: ApplyBroker, offered: readonly ApplyBroker[], brokers: Brokers, values?: ApplyValues, error?: string): string {
   const v = values ?? emptyApply(broker);
-  const name = `${broker.shortName} 중계 서버 사용 신청`;
+  const name = `${brokerMark(broker, brokers).server} 사용 신청`;
+  const choice = brokerChoice(broker, offered, brokers);
   const modes = broker.modes
     .map((m) => `<label class="check"><input type="radio" name="mode" value="${m}"${v.mode === m ? ' checked' : ''}> <span>${MODE_LABELS[m]}</span></label>`)
     .join('\n');
@@ -98,7 +116,7 @@ export function applyFormPage(siteKey: string, broker: ApplyBroker, choice: read
 <p class="lead">메일 주소가 아이디입니다. 신청하면 확인 메일이 갑니다. 메일의 링크에서 신청을 확인하면 운영자가 검토하고, 결과를 메일로 알려 드립니다.</p>
 ${errorBlock(error)}
 <form method="post" action="/apply">
-${brokerChoice(broker, choice)}<label for="email">메일 주소</label>
+${choice}<label for="email">메일 주소</label>
 <input type="email" name="email" id="email" value="${esc(v.email)}" maxlength="254" autocomplete="email" required>
 <label for="name">이름 (실명 권장)</label>
 <input type="text" name="name" id="name" value="${esc(v.name)}" maxlength="30" required>
@@ -113,7 +131,7 @@ ${perms}
 <input type="text" name="reason" id="reason" value="${esc(v.reason)}" maxlength="200" required>
 ${consentFields(broker.notice, v)}
 ${turnstileWidget(siteKey)}
-<button>신청하기</button>
+<button>${choice ? `${esc(broker.name)}으로 신청하기` : '신청하기'}</button>
 </form>
 <p class="note">이미 신청했거나 통합 키를 잃어버렸다면 <a href="/recover">링크 다시 받기</a>에서 메일을 다시 받으세요.</p>
 </main>
@@ -206,7 +224,7 @@ const CONSENT_ON_FILE = '<p class="note">신청할 때 동의한 책임 고지�
 export type KeyPageBroker = Pick<Broker<any>, 'id' | 'shortName' | 'notice'> & { keyEntry: Pick<Broker<any>['keyEntry'], 'fields' | 'texts'> };
 
 /** 초대·재발급 링크: 증권사 키를 받는다 (칸은 broker.keyEntry.fields). 그 증권사 고지의 지금 판 동의가 없는 사용자에게만 고지·개인정보·나이 동의도 받는다 */
-export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode' | 'consent'>, broker: KeyPageBroker, serverIp: string, values: ConsentValues = NO_CONSENT, error?: string): string {
+export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode' | 'consent'>, broker: KeyPageBroker, serverIp: string, mark: BrokerMark, values: ConsentValues = NO_CONSENT, error?: string): string {
   const caution = KEY_CAUTIONS[kind];
   const texts = broker.keyEntry.texts;
   const fields = broker.keyEntry.fields
@@ -214,9 +232,9 @@ export function keyEntryPage(kind: KeyLinkKind, user: Pick<User, 'name' | 'mode'
 <input type="text" name="${esc(f.name)}" id="${esc(f.name)}" class="mono" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="200" required>`)
     .join('\n');
   return layout(
-    `${broker.shortName} 중계 서버 통합 키 만들기`,
+    `${mark.server} 통합 키 만들기`,
     `<main>
-<h1>${esc(user.name)}님, ${KEY_HEADINGS[kind]}</h1>
+${mark.tag}<h1>${esc(user.name)}님, ${KEY_HEADINGS[kind]}</h1>
 <p class="lead">${texts.lead(user.mode)}</p>
 ${caution ? `<p class="caution">${esc(caution)}</p>` : ''}
 ${errorBlock(error)}
@@ -245,13 +263,14 @@ export function accountPickPage(
   user: Pick<User, 'name'>,
   hidden: readonly (readonly [string, string])[],
   accounts: readonly { id: string; label: string }[],
+  mark: BrokerMark,
   error?: string,
 ): string {
   const caution = KEY_CAUTIONS[kind];
   return layout(
     '쓸 계좌 고르기',
     `<main>
-<h1>${esc(user.name)}님, 쓸 계좌를 고르세요</h1>
+${mark.tag}<h1>${esc(user.name)}님, 쓸 계좌를 고르세요</h1>
 <p class="lead">이 키로 쓸 수 있는 계좌가 여러 개입니다. 잔고 조회와 주문에 쓸 계좌를 하나 고르면 통합 키가 나옵니다. 고른 계좌는 통합 키 끝에 붙습니다.</p>
 ${caution ? `<p class="caution">${esc(caution)}</p>` : ''}
 ${errorBlock(error)}
@@ -269,11 +288,11 @@ ${accounts.map((a) => `<label class="check"><input type="radio" name="account" v
 }
 
 /** 동의 링크: 그 증권사의 고지 전부와 개인정보·나이 동의만 받는다 (키 입력 없음, 통합 키는 그대로). 제목의 서버 이름도 그 증권사 것 */
-export function consentPage(user: Pick<User, 'name'>, broker: Pick<Broker<any>, 'shortName' | 'notice'>, values: ConsentValues = NO_CONSENT, error?: string): string {
+export function consentPage(user: Pick<User, 'name'>, broker: Pick<Broker<any>, 'notice'>, mark: BrokerMark, values: ConsentValues = NO_CONSENT, error?: string): string {
   return layout(
-    `${broker.shortName} 중계 서버 고지 확인`,
+    `${mark.server} 고지 확인`,
     `<main>
-<h1>${esc(user.name)}님, 고지를 확인해 주세요</h1>
+${mark.tag}<h1>${esc(user.name)}님, 고지를 확인해 주세요</h1>
 <p class="lead">책임 고지와 개인정보 안내를 항목마다 확인하고 동의해 주세요. 지금 쓰는 통합 키는 바뀌지 않고 그대로 쓸 수 있습니다.</p>
 ${errorBlock(error)}
 <form method="post">
@@ -291,11 +310,11 @@ export function linkActionPage(title: string, lead: string, button: string): str
 }
 
 /** 신청 확인 링크를 쓴 뒤: 접수 안내, 취소 방법(/recover), 기다리는 동안 증권사 키 받기 (texts 는 신청한 증권사의 것) */
-export function confirmedPage(texts: KeyTexts, mode: Mode, serverIp: string): string {
+export function confirmedPage(texts: KeyTexts, mode: Mode, serverIp: string, mark: BrokerMark): string {
   return layout(
     '신청이 접수되었습니다',
     `<main>
-<h1>신청이 접수되었습니다</h1>
+${mark.tag}<h1>신청이 접수되었습니다</h1>
 <p class="lead">신청이 접수되었습니다. 운영자가 확인하면 메일로 알려 드립니다. 취소하려면 <a href="/recover">링크 다시 받기</a>에 같은 메일 주소를 넣으세요. 취소 링크를 보내 드립니다.</p>
 ${texts.steps('confirmed', mode, serverIp)}
 </main>`,

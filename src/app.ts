@@ -35,7 +35,7 @@ import { linkCreatedPage } from './admin-pages.ts';
 import {
   adminRoutes, adminTop, brokerMissingMessage, formBroker, modeNotOfferedMessage, NO_BROKER_CHOICE, type AdminDeps,
 } from './admin-routes.ts';
-import { adminPage, COPY_SCRIPT_SRC, messagePage } from './pages.ts';
+import { adminPage, COPY_SCRIPT_SRC, messagePage, userOrdersPage } from './pages.ts';
 import { hasMailDomain, type HasMailDomain, type VerifyTurnstile } from './public-guard.ts';
 import { PERMISSIONS, type BrokerId, type Mode, type Permission, type Store, type User } from './store.ts';
 
@@ -148,6 +148,9 @@ function frozenUser(u: User): User {
 
 const LAST_USED_WRITE_MS = 60_000;
 
+/** 사용자 한 명의 주문 기록 화면에 보여 주는 건수 */
+const USER_ORDERS_SHOWN = 500;
+
 /** 공개 이미지 (assets/ 폴더, 이름이 목록에 있는 것만) */
 const IMAGES = new Map([
   ['kiwoom-simple-auth-qr.png', 'image/png'],
@@ -211,7 +214,16 @@ export function createApp(deps: Deps) {
     store, brokers, publicOrigin, mailer: deps.mailer, verifyTurnstile: deps.verifyTurnstile, operatorContact: deps.operatorContact,
   };
 
-  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100), adminTop(adminDeps), brokers)));
+  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100), adminTop(adminDeps), brokers, orderLog.countsByUser())));
+
+  // 사용자 한 명의 주문 기록 (최근 USER_ORDERS_SHOWN 건). 삭제된 사용자도 기록이 남아 있으면 보인다
+  app.get('/admin/users/:id/orders', (c) => {
+    const id = c.req.param('id');
+    const user = store.getUser(id) ?? null;
+    const { orders, total } = orderLog.forUser(id, USER_ORDERS_SHOWN);
+    if (!user && total === 0) return page(c, messagePage('없는 사용자', '없는 사용자이고 주문 기록도 없습니다.'), 404);
+    return page(c, userOrdersPage(user, orders, total, brokers));
+  });
 
   // 사용자 추가: 폼의 증권사 (칸이 없으면 키움). 그 증권사가 이 서버에 있어야 하고, 모드·권한은 그 증권사에 맞춘다
   app.post('/admin/users', async (c) => {

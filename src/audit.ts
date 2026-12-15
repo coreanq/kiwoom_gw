@@ -60,6 +60,34 @@ export class OrderLog {
     return lines.slice(-limit).reverse().map((l) => JSON.parse(l) as OrderEntry);
   }
 
+  /** 기록 전부 (오래된 것부터). 읽을 수 없는 줄은 건너뛴다 */
+  private all(): OrderEntry[] {
+    if (!existsSync(this.file)) return [];
+    const entries: OrderEntry[] = [];
+    for (const l of readFileSync(this.file, 'utf8').split('\n')) {
+      if (!l) continue;
+      try {
+        entries.push(JSON.parse(l) as OrderEntry);
+      } catch {
+        // 읽을 수 없는 줄
+      }
+    }
+    return entries;
+  }
+
+  /** 사용자 한 명의 기록: 최신순으로 limit 건까지, 그리고 그 사용자의 전체 건수 */
+  forUser(userId: string, limit: number): { orders: OrderEntry[]; total: number } {
+    const mine = this.all().filter((o) => o.userId === userId);
+    return { orders: mine.slice(-limit).reverse(), total: mine.length };
+  }
+
+  /** 사용자 번호마다 기록 건수 (관리 화면의 사용자 카드) */
+  countsByUser(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const o of this.all()) counts.set(o.userId, (counts.get(o.userId) ?? 0) + 1);
+    return counts;
+  }
+
   /**
    * maxAgeMs 보다 오래된 기록을 지우고 지운 수를 돌려준다. 읽을 수 없는 줄은 건드리지 않는다.
    * 읽기부터 바꿔 쓰기까지 await 가 없어서 그 사이 append 가 끼어들지 않는다

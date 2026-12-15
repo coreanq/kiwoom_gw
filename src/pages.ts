@@ -7,7 +7,7 @@ import type { OrderEntry } from './audit.ts';
 import { CONNECTOR_NAME, CREDENTIAL_ENV } from './guide.ts';
 import { ORDER_TYPE_INFO } from './input.ts';
 import type { Broker, Brokers } from './brokers/types.ts';
-import { BROKER_SHORT_NAMES, PERMISSIONS, type BrokerId, type Consent, type Mode, type Permission, type User, type UserStatus } from './store.ts';
+import { BROKER_IDS, BROKER_SHORT_NAMES, PERMISSIONS, type BrokerId, type Consent, type Mode, type Permission, type User, type UserStatus } from './store.ts';
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
   info: '종목정보',
@@ -50,6 +50,11 @@ export function kst(iso: string | null): string {
 
 const ADMIN_CSS = `body{font-family:system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#222}
 h1{font-size:22px}h2{font-size:18px;margin-top:32px}
+h3{font-size:16px;margin:24px 0 8px;padding:8px 12px;background:#eef2f8;border-left:4px solid #1c58c9;border-radius:0 6px 6px 0}
+h3 .muted{font-weight:400;margin-left:8px}
+.nav{font-size:14px;margin:8px 0 16px}
+details{margin:6px 0}summary{cursor:pointer;font-size:14px;color:#1c58c9}
+.scroll{overflow-x:auto}
 .card{border:1px solid #ddd;border-radius:8px;padding:12px 16px;margin:12px 0}
 .muted{color:#777;font-size:13px}.warn{color:#b00020}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
@@ -95,6 +100,7 @@ button:hover{background:#174aab}
 .anatomy .a{background:#e5edfb;color:var(--act)}
 .anatomy .s{background:#fbe7e9;color:var(--secret)}
 .caution{border-left:3px solid var(--secret);padding:2px 0 2px 14px;margin:0 0 8px}
+.broker-tag{display:inline-block;font-size:14px;line-height:1.5;font-weight:700;color:var(--act);background:#e5edfb;border:1.5px solid var(--act);border-radius:999px;padding:3px 14px;margin:0 0 14px}
 .ip{font:700 18px/1.4 var(--mono);background:none;padding:0;color:var(--ink)}
 ol.steps{list-style:none;counter-reset:step;padding:0;margin:0}
 ol.steps>li{counter-increment:step;position:relative;padding:0 0 28px 46px}
@@ -201,9 +207,13 @@ export function nowRealOrders(to: Pick<Broker<any>, 'name' | 'modes'>): string {
  * 메일 넣기는 메일 없는 사용자. 키 묶음 해제 옆에 키 다툼을 푸는 방법.
  * 모드·권한은 그 사용자의 증권사가 주는 것만 (증권사가 이 서버에 없으면 전부 보이지만 저장은 거절된다)
  */
-function userCard(u: User, brokers: Brokers): string {
+function userCard(u: User, brokers: Brokers, orderCount: number): string {
   const broker = brokers[u.broker];
   const id = esc(u.id);
+  const orders = `<a href="${esc(userOrdersPath(u.id))}">주문 기록 ${orderCount}건</a>`;
+  // 증권사 바꾸기는 접어 둔다: 바꿀 수 있는 증권사마다 폼이 하나라, 증권사가 늘어도 카드가 길어지지 않는다
+  const switches = switchForms(u, brokers);
+  const others = Object.values(brokers).filter((b): b is Broker<any> => !!b && b.id !== u.broker).map((b) => b.name).join(', ');
   const editForm = `edit-${id}`;
   const action = (path: string, label: string, extra = '') =>
     `<form class="inline" method="post" action="/admin/users/${id}/${path}">${extra}<button>${label}</button></form>`;
@@ -218,7 +228,7 @@ function userCard(u: User, brokers: Brokers): string {
     <span>${STATUS_LABELS[u.status]}</span></div>
   <div class="row">메일 ${u.email ? esc(u.email) : '없음'} · ${consentLabel(u.consent, u.broker, brokers)}</div>
   <div class="row">${permissionBoxes(u.permissions, editForm, broker?.permissions)} <button form="${editForm}">권한 저장</button></div>
-  <div class="row muted">접속 토큰 ${u.tokenHash ? '발급됨' : '아직 없음'} · ${esc(broker?.shortName ?? BROKER_SHORT_NAMES[u.broker])} 키 ${u.keyPin ? '묶임' : '안 묶임'} · 최근 사용 ${esc(kst(u.lastUsedAt))}</div>
+  <div class="row muted">접속 토큰 ${u.tokenHash ? '발급됨' : '아직 없음'} · ${esc(broker?.shortName ?? BROKER_SHORT_NAMES[u.broker])} 키 ${u.keyPin ? '묶임' : '안 묶임'} · 최근 사용 ${esc(kst(u.lastUsedAt))} · ${orders}</div>
   ${emailForm}
   <div class="row">
     ${u.status === 'approved' || u.status === 'active' ? action('invite', '초대 링크 만들기') : ''}
@@ -228,7 +238,7 @@ function userCard(u: User, brokers: Brokers): string {
     ${u.email && u.status === 'active' ? action('reissue-mail', '재발급 메일') : ''}
     ${action('delete', '삭제', '<label class="muted"><input type="checkbox" name="confirm" required> 삭제 확인</label> ')}
   </div>
-  ${switchForms(u, brokers)}
+  ${switches ? `<details><summary>증권사 바꾸기 (${esc(others)})</summary>\n  ${switches}\n  </details>` : ''}
 </div>`;
 }
 
@@ -262,19 +272,51 @@ function orderBroker(o: OrderEntry, brokers: Brokers): string {
   return esc(brokers[id]?.shortName ?? BROKER_SHORT_NAMES[id]);
 }
 
-function orderTable(orders: OrderEntry[], brokers: Brokers): string {
+/** 사용자 한 명의 주문 기록 화면 주소 */
+function userOrdersPath(userId: string): string {
+  return `/admin/users/${encodeURIComponent(userId)}/orders`;
+}
+
+const OUTCOME_LABELS = { accepted: '접수', rejected: '거절', unknown: '<b class="warn">확인 필요</b>' } as const;
+
+/** who: 사용자·메일 칸을 넣는다 (모든 사용자의 기록. 사용자 이름은 그 사용자의 주문 기록 화면으로 간다). 한 사용자의 화면에서는 뺀다 */
+function orderTable(orders: OrderEntry[], brokers: Brokers, who = true): string {
   if (orders.length === 0) return '<p class="muted">아직 주문이 없습니다.</p>';
-  const outcome = { accepted: '접수', rejected: '거절', unknown: '<b class="warn">확인 필요</b>' } as const;
+  const outcome = OUTCOME_LABELS;
   const amend = (o: OrderEntry) => o.side === 'cancel' || o.side === 'modify';
+  const user = (o: OrderEntry) => (who ? `<td><a href="${esc(userOrdersPath(o.userId))}">${esc(o.userName)}</a></td><td>${esc(o.email ?? '-')}</td>` : '');
   const rows = orders
     .map(
-      (o) => `<tr><td>${esc(kst(o.at))}</td><td>${orderBroker(o, brokers)}</td><td>${esc(o.userName)}</td><td>${esc(o.email ?? '-')}</td><td>${MODE_LABELS[o.mode]}</td>
+      (o) => `<tr><td>${esc(kst(o.at))}</td><td>${orderBroker(o, brokers)}</td>${user(o)}<td>${MODE_LABELS[o.mode]}</td>
 <td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${o.side === 'reserve-cancel' ? '-' : amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
 <td>${orderKind(o)}</td><td>${outcome[o.outcome]}</td>
 <td>${esc(o.orderNo ?? '')}</td><td>${esc(o.message)}</td></tr>`,
     )
     .join('');
-  return `<table><tr><th>시각(KST)</th><th>증권사</th><th>사용자</th><th>메일</th><th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table>`;
+  return `<div class="scroll"><table><tr><th>시각(KST)</th><th>증권사</th>${who ? '<th>사용자</th><th>메일</th>' : ''}<th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table></div>`;
+}
+
+/**
+ * 관리 화면의 사용자 구역: 증권사마다 하나 (그 증권사의 사용자 카드, 끝에 그 증권사의 사용자 추가).
+ * 이 서버에 없는 증권사는 그 증권사의 사용자가 있을 때만 구역이 나오고, 사용자 추가는 없다
+ */
+function brokerSections(users: User[], brokers: Brokers, orderCounts: ReadonlyMap<string, number>): { nav: string[]; html: string } {
+  const nav: string[] = [];
+  const sections: string[] = [];
+  for (const id of BROKER_IDS) {
+    const b = brokers[id];
+    const mine = users.filter((u) => u.broker === id);
+    if (!b && mine.length === 0) continue;
+    const count = `사용자 ${mine.length}명`;
+    const suspended = mine.filter((u) => u.status === 'suspended').length;
+    nav.push(`<a href="#broker-${id}">${esc(b?.name ?? BROKER_SHORT_NAMES[id])} ${count}</a>`);
+    sections.push(`<section id="broker-${id}">
+<h3>${brokerLabel(brokers, id)}<span class="muted">${count}${suspended ? ` (정지 ${suspended}명)` : ''}</span></h3>
+${mine.map((u) => userCard(u, brokers, orderCounts.get(u.id) ?? 0)).join('') || '<p class="muted">이 증권사의 사용자가 없습니다.</p>'}
+${b ? createForm(b) : ''}
+</section>`);
+  }
+  return { nav, html: sections.join('\n') };
 }
 
 /**
@@ -286,22 +328,62 @@ export function serverName(brokers: Brokers): string {
   return Object.values(brokers).filter((b) => b !== undefined).length > 1 ? '중계 서버' : '키움 중계 서버';
 }
 
+/** 사용자의 증권사를 아는 화면(신청서, 키 입력, 계좌 고르기, 고지 확인, 신청 접수, 통합 키)의 이름표 */
+export interface BrokerMark {
+  /** 제목에 쓰는 서버 이름 */
+  server: string;
+  /** 어느 증권사의 화면인지 알리는 표시 (HTML). 증권사가 하나뿐인 서버에서는 '' */
+  tag: string;
+}
+
+/**
+ * 증권사가 둘 이상인 서버: 서버 이름은 "중계 서버" 이고, 화면 맨 위에 그 화면의 증권사를 따로 보여 준다 (증권사가 늘어도 같은 모양).
+ * 증권사가 하나뿐인 서버: 예전 그대로 그 증권사 이름을 붙인 서버 이름이고 표시는 없다
+ */
+export function brokerMark(broker: Pick<Broker<any>, 'name' | 'shortName'>, brokers: Brokers): BrokerMark {
+  if (Object.values(brokers).filter((b) => b !== undefined).length < 2) return { server: `${broker.shortName} 중계 서버`, tag: '' };
+  return { server: '중계 서버', tag: `<p class="broker-tag">증권사: ${esc(broker.name)}</p>` };
+}
+
 /**
  * top: 사용자 목록 위에 넣을 신청 받기·메일 현황·신청 목록 (admin-pages.ts 가 그리고 값을 이스케이프한 HTML).
- * brokers: 이 서버의 증권사 (사용자 카드·사용자 추가·주문 기록의 증권사)
+ * brokers: 이 서버의 증권사 (사용자 구역·사용자 추가·주문 기록의 증권사). orderCounts: 사용자 번호마다 주문 기록 건수.
+ * 사용자는 증권사별 구역으로 나누고, 주문 기록은 모든 사용자의 최근 것 (사용자별 기록은 userOrdersPage)
  */
-export function adminPage(adminEmail: string, users: User[], orders: OrderEntry[], top = '', brokers: Brokers = {}): string {
-  const creates = Object.values(brokers).filter((b): b is Broker<any> => !!b).map(createForm).join('\n');
+export function adminPage(adminEmail: string, users: User[], orders: OrderEntry[], top = '', brokers: Brokers = {}, orderCounts: ReadonlyMap<string, number> = new Map()): string {
   const name = serverName(brokers);
+  const { nav, html } = brokerSections(users, brokers, orderCounts);
   return layout(
     `${name} 관리`,
     `<h1>${name} 관리</h1><p class="muted">${esc(adminEmail)} 로 로그인됨</p>
+<p class="nav">바로 가기: ${[...nav, '<a href="#orders">주문 기록</a>'].join(' · ')}</p>
 ${top}
-<h2>사용자</h2>
-${users.map((u) => userCard(u, brokers)).join('') || '<p class="muted">등록된 사용자가 없습니다.</p>'}
-${creates}
-<h2>주문 기록 (최근 100건)</h2>
+<h2>사용자 (전체 ${users.length}명)</h2>
+${html || '<p class="muted">등록된 사용자가 없습니다.</p>'}
+<h2 id="orders">주문 기록 (모든 사용자, 최근 100건)</h2>
+<p class="muted">사용자 이름을 누르면 그 사용자의 주문 기록만 봅니다.</p>
 ${orderTable(orders, brokers)}`,
+  );
+}
+
+/**
+ * 사용자 한 명의 주문 기록. user: 지금 있는 사용자 (삭제된 사용자면 null 이고, 이름은 가장 최근 기록의 것).
+ * orders: 최신순으로 보여 줄 것. total: 그 사용자의 전체 건수
+ */
+export function userOrdersPage(user: User | null, orders: OrderEntry[], total: number, brokers: Brokers): string {
+  const name = user?.name ?? orders[0]?.userName ?? '';
+  const who = user
+    ? `메일 ${user.email ? esc(user.email) : '없음'} · ${brokerLabel(brokers, user.broker)} · ${MODE_LABELS[user.mode]} · ${STATUS_LABELS[user.status]}`
+    : '<b class="warn">삭제된 사용자입니다.</b> 기록만 남아 있습니다.';
+  const n = (o: OrderEntry['outcome']) => orders.filter((x) => x.outcome === o).length;
+  const shown = total > orders.length ? `전체 ${total}건 중 최근 ${orders.length}건` : `전체 ${total}건`;
+  return layout(
+    `주문 기록: ${name}`,
+    `<h1>주문 기록: ${esc(name)}</h1>
+<p class="nav"><a href="/admin">관리 화면으로 돌아가기</a></p>
+<p>${who}</p>
+<p>${shown} · 접수 ${n('accepted')}건 · 거절 ${n('rejected')}건 · ${n('unknown') ? `<b class="warn">확인 필요 ${n('unknown')}건</b>` : '확인 필요 0건'}</p>
+${orderTable(orders, brokers, false)}`,
   );
 }
 
@@ -321,12 +403,12 @@ export const COPY_SCRIPT_SRC = `'sha256-${createHash('sha256').update(COPY_SCRIP
 export type RevealBroker = Pick<Broker<any>, 'shortName'> & { keyEntry: Pick<Broker<any>['keyEntry'], 'texts'> };
 
 /** account: 통합 키 끝에 고른 계좌가 붙었는가 */
-export function inviteRevealPage(user: User, broker: RevealBroker, combinedKey: string, origin: string, serverIp: string, account = false): string {
+export function inviteRevealPage(user: User, broker: RevealBroker, combinedKey: string, origin: string, serverIp: string, mark: BrokerMark, account = false): string {
   const texts = broker.keyEntry.texts;
   return layout(
-    `${broker.shortName} 중계 서버 통합 키`,
+    `${mark.server} 통합 키`,
     `<main>
-<h1>${esc(user.name)}님의 통합 키</h1>
+${mark.tag}<h1>${esc(user.name)}님의 통합 키</h1>
 <p class="lead">AI 에이전트(Muse, Grok Bot 등)의 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 복사됩니다. "복사되었습니다" 가 보이지 않으면 값을 선택해 직접 복사하세요.</p>
 <div class="key" id="combined-key" role="button" tabindex="0" aria-describedby="copy-status">${esc(combinedKey)}</div>
 <p class="copied" id="copy-status" role="status"></p>

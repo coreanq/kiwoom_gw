@@ -115,16 +115,31 @@ function tossInput(email: string): ApplicationInput {
 
 // ── 닫혀 있을 때 (기본) ────────────────────────────────
 
-test('while Toss applications are closed, /apply (with or without ?broker=toss) is byte for byte the page of a Kiwoom-only server', async () => {
+test('on a Kiwoom-only server /apply is the Kiwoom form with no broker block, whatever the stored Toss switch says', async () => {
   const kiwoomOnly = await setup({ only: 'kiwoom' }).page('/apply');
-  assert.ok(kiwoomOnly.includes('키움 중계 서버 사용 신청'));
-  for (const s of [setup(), setup({ only: 'kiwoom', toss: true })]) {
-    for (const path of ['/apply', '/apply?broker=toss']) {
-      assert.equal(await s.page(path), kiwoomOnly, path);
-    }
-  }
-  const closed = await setup().page('/apply');
-  assert.ok(!closed.includes('토스') && !closed.includes('name="broker"'), 'no broker choice, no Toss word');
+  assert.ok(kiwoomOnly.includes('<title>키움 중계 서버 사용 신청</title>'));
+  assert.ok(kiwoomOnly.includes('<h1>키움 중계 서버 사용 신청</h1>'));
+  assert.ok(kiwoomOnly.includes('<button>신청하기</button>'));
+  assert.ok(!kiwoomOnly.includes('토스') && !kiwoomOnly.includes('name="broker"') && !kiwoomOnly.includes('신청할 증권사'), 'no broker block, no Toss word');
+  const stored = setup({ only: 'kiwoom', toss: true });
+  for (const path of ['/apply', '/apply?broker=toss']) assert.equal(await stored.page(path), kiwoomOnly, path);
+});
+
+test('with both brokers on the server and Toss applications closed, /apply is named after the server, says it is the Kiwoom form and shows Toss as closed', async () => {
+  const s = setup();
+  const closed = await s.page('/apply');
+  assert.ok(closed.includes('<title>중계 서버 사용 신청</title>'));
+  assert.ok(closed.includes('<h1>중계 서버 사용 신청</h1>'));
+  assert.ok(!closed.includes('키움 중계 서버 사용 신청'));
+  assert.ok(closed.includes('<legend>신청할 증권사</legend>'));
+  assert.ok(closed.includes('<span class="on" aria-current="true">키움증권<small>선택됨: 이 신청서</small></span>'), 'the chosen broker');
+  assert.ok(closed.includes('<span class="off">토스증권<small>지금은 신청을 받지 않습니다</small></span>'), 'Toss shown as closed');
+  assert.ok(!closed.includes('broker=toss'), 'no link to a Toss form');
+  assert.ok(closed.includes('이 신청서는 <b>키움증권</b> 신청서입니다. 지금은 키움증권 신청만 받습니다.'));
+  assert.ok(closed.includes('<input type="hidden" name="broker" value="kiwoom">'));
+  assert.ok(closed.includes('<button>키움증권으로 신청하기</button>'));
+  for (const n of NOTICE_ITEMS) assert.ok(closed.includes(`name="notice_${n.id}"`), n.id);
+  assert.equal(await s.page('/apply?broker=toss'), closed, 'asking for the Toss form gives the Kiwoom form');
 });
 
 test('a Toss application while Toss applications are closed, or while Toss is not on this server, is refused before the address is looked at; nothing is stored or mailed', async () => {
@@ -164,8 +179,11 @@ test('a Kiwoom application without a broker field still goes through while Toss 
 test('with Toss applications open, /apply offers the broker choice and shows the Kiwoom form; ?broker=toss shows the Toss form', async () => {
   const s = setup({ toss: true });
   const kiwoom = await s.page('/apply');
-  assert.ok(kiwoom.includes('<title>키움 중계 서버 사용 신청</title>'));
-  assert.ok(kiwoom.includes('href="/apply?broker=toss"'), 'a way to the Toss form');
+  assert.ok(kiwoom.includes('<title>중계 서버 사용 신청</title>'));
+  assert.ok(kiwoom.includes('<span class="on" aria-current="true">키움증권<small>선택됨: 이 신청서</small></span>'), 'Kiwoom is the chosen one');
+  assert.ok(kiwoom.includes('<a href="/apply?broker=toss">토스증권<small>이 증권사로 바꾸기</small></a>'), 'a way to the Toss form');
+  assert.ok(kiwoom.includes('이 신청서는 <b>키움증권</b> 신청서입니다.'));
+  assert.ok(kiwoom.includes('<button>키움증권으로 신청하기</button>'));
   assert.ok(kiwoom.includes('<input type="hidden" name="broker" value="kiwoom">'));
   for (const n of NOTICE_ITEMS) assert.ok(kiwoom.includes(`name="notice_${n.id}"`), n.id);
   assert.match(kiwoom, /name="mode" value="mock" checked/);
@@ -173,9 +191,12 @@ test('with Toss applications open, /apply offers the broker choice and shows the
   assert.match(kiwoom, /name="perm" value="condition"/);
 
   const toss = await s.page('/apply?broker=toss');
-  assert.ok(toss.includes('<title>토스 중계 서버 사용 신청</title>'));
-  assert.ok(toss.includes('<h1>토스 중계 서버 사용 신청</h1>'));
-  assert.ok(toss.includes('href="/apply"'), 'a way back to the Kiwoom form');
+  assert.ok(toss.includes('<title>중계 서버 사용 신청</title>'));
+  assert.ok(toss.includes('<h1>중계 서버 사용 신청</h1>'));
+  assert.ok(toss.includes('<span class="on" aria-current="true">토스증권<small>선택됨: 이 신청서</small></span>'), 'Toss is the chosen one');
+  assert.ok(toss.includes('<a href="/apply">키움증권<small>이 증권사로 바꾸기</small></a>'), 'a way back to the Kiwoom form');
+  assert.ok(toss.includes('이 신청서는 <b>토스증권</b> 신청서입니다.'));
+  assert.ok(toss.includes('<button>토스증권으로 신청하기</button>'));
   assert.ok(toss.includes('<input type="hidden" name="broker" value="toss">'));
   for (const n of TOSS_NOTICE.items) {
     assert.ok(toss.includes(`name="notice_${n.id}"`), n.id);
@@ -216,7 +237,7 @@ test('a Toss application with mock mode or with the Kiwoom notice ticked is refu
   assert.equal(mock.status, 400);
   const html = await mock.text();
   assert.ok(html.includes('희망 모드를 고르세요.'));
-  assert.ok(html.includes('<title>토스 중계 서버 사용 신청</title>'), 'the Toss form again');
+  assert.ok(html.includes('<button>토스증권으로 신청하기</button>'), 'the Toss form again');
   assert.ok(html.includes('value="t@example.com"'));
 
   const kiwoomNotice: Form = { ...applyForm('t@example.com', 'toss') };
