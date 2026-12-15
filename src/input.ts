@@ -129,10 +129,18 @@ export interface OrderInput {
   confirm: boolean;
   /** 매수·매도를 보낸 뒤 체결을 기다릴 최대 초. 0 이면 예전처럼 fillWaitsMs 로만 확인 */
   waitSec: number;
+  /** 사용자가 1억원 이상 주문임을 확인했다 (본문 confirmHighValue 가 정확히 true). 토스만 쓰고 키움은 받아서 쓰지 않는다 */
+  confirmHighValue: boolean;
 }
 
 export function parseConfirm(v: unknown): boolean {
   if (v !== undefined && typeof v !== 'boolean') throw new InputError('confirm 은 true 또는 false 입니다.');
+  return v === true;
+}
+
+/** confirm 과 같이 읽는다: 없으면 false, true 만 true, boolean 이 아니면 400 */
+export function parseConfirmHighValue(v: unknown): boolean {
+  if (v !== undefined && typeof v !== 'boolean') throw new InputError('confirmHighValue 는 true 또는 false 입니다.');
   return v === true;
 }
 
@@ -170,7 +178,11 @@ export function parseOrder(body: unknown): OrderInput {
   const p = b.price;
   if (priced && !isPrice(p)) throw new InputError(`${name}(${type}) 주문에는 price(원, 정수)가 필요합니다.`);
   if (!priced && p !== undefined && p !== null) throw new InputError(`${name}(${type}) 주문에는 price 를 넣지 않습니다.`);
-  return { code, qty, type, price: priced ? (p as number) : null, confirm: parseConfirm(b.confirm), waitSec: parseWaitSec(b.waitSec) };
+  // confirmHighValue 는 맨 뒤에 읽는다 (예전 칸들의 오류 순서는 그대로)
+  return {
+    code, qty, type, price: priced ? (p as number) : null, confirm: parseConfirm(b.confirm), waitSec: parseWaitSec(b.waitSec),
+    confirmHighValue: parseConfirmHighValue(b.confirmHighValue),
+  };
 }
 
 // ── 취소·정정 ─────────────────────────────────────────

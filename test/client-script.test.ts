@@ -12,7 +12,11 @@ import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
 import { NOTICE_TEXT } from '../src/consent.ts';
 import { NOTICE_CHANGED_AT } from '../src/notice.ts';
-import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly } from './helpers.ts';
+import { TossClient } from '../src/brokers/toss/client.ts';
+import { tossBroker, type TossCreds } from '../src/brokers/toss/index.ts';
+import type { Feature } from '../src/brokers/features.ts';
+import { FEATURE_COMMANDS } from '../src/guide.ts';
+import { ENDPOINTS, FakeKiwoom, currentConsent, kiwoomOnly, tossConsent } from './helpers.ts';
 
 const ORIGIN = 'https://gw.test';
 
@@ -467,4 +471,194 @@ test('the client prints the notice field to stderr once per run, and not when th
   } finally {
     b.close();
   }
+});
+
+// ── 증권사가 둘일 때 (2026-12-15): --confirm-high-value, NOT_SUPPORTED, me, 취소·정정 번호, 도움말 ──────
+
+test('the client sends confirmHighValue only with --confirm-high-value, on buy, sell and modify, and refuses the flag on other commands', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, fake, token } = setup();
+  const posted: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const { run, close } = await startClient({
+    fetch: async (req) => {
+      if (req.method === 'POST') posted.push({ path: new URL(req.url).pathname, body: (await req.clone().json()) as Record<string, unknown> });
+      return app.fetch(req);
+    },
+    request: (path) => app.request(path),
+  }, dir);
+  try {
+    const cred = `${token}.APPKEY-1.SECRET-1`;
+    for (const args of [['buy', '005930', '1', '--confirm-high-value'], ['sell', '005930', '1', '75000', '--confirm-high-value'], ['modify', '0000123', '005930', '0', '74000', '--confirm-high-value']]) {
+      const r = await run(args, cred);
+      assert.equal(r.code, 0, `${args.join(' ')}: ${r.err}`);
+      assert.equal(JSON.parse(r.out).preview, true, 'still a preview without --confirm');
+      assert.equal(posted.at(-1)!.body.confirmHighValue, true, args.join(' '));
+    }
+    for (const args of [['buy', '005930', '1'], ['sell', '005930', '1', '75000'], ['modify', '0000123', '005930', '0', '74000']]) {
+      assert.equal((await run(args, cred)).code, 0);
+      assert.ok(!('confirmHighValue' in posted.at(-1)!.body), `${args.join(' ')} sends no confirmHighValue`);
+    }
+    const before = posted.length;
+    for (const args of [['cancel', '0000123', '005930', '--confirm-high-value'], ['orders', '--confirm-high-value'], ['reserve-buy', '005930', '1', '--confirm-high-value'],
+      ['stock', '005930', '--confirm-high-value']]) {
+      const r = await run(args, cred);
+      assert.equal(r.code, 2, args.join(' '));
+      assert.match(r.err, /--confirm-high-value[^\n]*buy, sell, modify/);
+    }
+    assert.equal(posted.length, before, 'refused before calling the server');
+    assert.equal(fake.apiCalls().length, 0, 'previews only: nothing reached Kiwoom');
+  } finally {
+    close();
+  }
+});
+
+test('the client functions take confirm_high_value on buy, sell and modify', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  for (const fn of ['buy', 'sell', 'modify']) assert.match(py, new RegExp(`^def ${fn}\\([^)]*confirm_high_value=False\\)`, 'm'), fn);
+  assert.match(py, /if confirm_high_value:\n\s+body\["confirmHighValue"\] = True/);
+});
+
+const TOSS_CREDS: TossCreds = { clientId: 'made-up-client', clientSecret: 'made-up-secret', accountSeq: null };
+
+/** 토스 사용자(키 묶임·고지 동의 끝)와 앱. 가짜 토스는 토큰·계좌 목록과 replies 에 넣은 답만 준다 (그 밖은 418) */
+function tossSetup() {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-client-toss-'));
+  const store = new Store(join(dir, 'users.json'));
+  const sent: Array<{ method: string; path: string; body: string }> = [];
+  const replies = new Map<string, unknown>();
+  const fetchToss = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    sent.push({ method, path: url.pathname, body: init?.body ? String(init.body) : '' });
+    if (url.pathname === '/oauth2/token') return Response.json({ access_token: 'tok-1', token_type: 'Bearer', expires_in: 86_400 });
+    if (url.pathname === '/api/v1/accounts') return Response.json({ result: [{ accountNo: '111-11-111111', accountSeq: 1, accountType: 'BROKERAGE' }] });
+    const reply = replies.get(`${method} ${url.pathname}`);
+    if (reply !== undefined) return Response.json({ result: reply });
+    return Response.json({ error: { code: 'no-reply', message: `준비된 답 없음 ${method} ${url.pathname}` } }, { status: 418 });
+  };
+  const toss = tossBroker({ client: new TossClient({ rest: 'https://toss.test', fetch: fetchToss, gapsMs: {} }), fillCheckWaitsMs: [0] });
+  const app = createApp({
+    store, brokers: { toss }, orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+    admin: { verify: async () => null }, site: { publicOrigin: ORIGIN, serverIp: '203.0.113.10' },
+  });
+  const user = store.createUser({ name: '토스사용자', mode: 'real', permissions: ['info', 'balance', 'buy', 'sell'], broker: 'toss' });
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: tossConsent(), keyPin: toss.fingerprint(TOSS_CREDS) });
+  const b64 = (v: string) => Buffer.from(v, 'utf8').toString('base64url');
+  return { dir, app, sent, replies, cred: [token, b64(TOSS_CREDS.clientId), b64(TOSS_CREDS.clientSecret)].join('.') };
+}
+
+test('a NOT_SUPPORTED answer (501, or 400 with allowed) exits 1 with the server\'s message and allowed, and no "unknown" warning even on --confirm', { skip: python ? false : 'python not installed' }, async () => {
+  const s = tossSetup();
+  const { run, close } = await startClient(s.app, s.dir);
+  try {
+    const missing = await run(['reserve-buy', '005930', '1', '--confirm'], s.cred);
+    assert.equal(missing.code, 1, missing.err);
+    const body = JSON.parse(missing.out);
+    assert.deepEqual([body.code, body.broker, body.feature], ['NOT_SUPPORTED', 'toss', 'reservations'], 'the JSON is printed as it is');
+    assert.ok(missing.err.includes(body.error), 'the server\'s message on stderr');
+    assert.doesNotMatch(missing.err, /접수|다시 보내지 마세요/, 'not the lost-answer warning: nothing was sent');
+
+    const value = await run(['buy', '005930', '1', '--type', 'best', '--confirm'], s.cred);
+    assert.equal(value.code, 1, value.err);
+    const v = JSON.parse(value.out);
+    assert.deepEqual([v.code, v.allowed], ['NOT_SUPPORTED', ['market', 'limit']]);
+    assert.ok(value.err.includes(v.error), 'the server\'s message on stderr');
+    assert.match(value.err, /market, limit/, 'allowed on stderr');
+    assert.doesNotMatch(value.err, /접수|다시 보내지 마세요/);
+
+    const lookup = await run(['cash'], s.cred);
+    assert.equal(lookup.code, 1);
+    assert.match(lookup.err, /토스증권에는 예수금 기능이 없습니다/);
+
+    assert.deepEqual(s.sent.filter((c) => c.method === 'POST' && c.path.startsWith('/api/v1/orders')), [], 'nothing reached Toss');
+  } finally {
+    close();
+  }
+});
+
+test('a 501 the relay did not write (no NOT_SUPPORTED code) on --confirm is still a lost answer: exit 3 and the warning', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient({
+    fetch: (req) => (new URL(req.url).pathname === '/api/orders/buy' ? Response.json({ error: 'Not Implemented' }, { status: 501 }) : app.fetch(req)),
+    request: (path) => app.request(path),
+  }, dir);
+  try {
+    const r = await run(['buy', '005930', '1', '--confirm'], `${token}.APPKEY-1.SECRET-1`);
+    assert.equal(r.code, 3);
+    assert.match(r.err, /중계 서버의 답을 받지 못해 접수됐는지 모릅니다[^\n]*다시 보내지 마세요/);
+  } finally {
+    close();
+  }
+});
+
+test('me prints the broker, its name and the feature table as the server gives them', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  try {
+    const r = await run(['me'], `${token}.APPKEY-1.SECRET-1`);
+    assert.equal(r.code, 0, r.err);
+    const me = JSON.parse(r.out);
+    assert.deepEqual([me.broker, me.brokerName], ['kiwoom', '키움증권']);
+    assert.equal(me.features.conditions, true);
+    assert.deepEqual(me.features.order, ['market', 'limit', 'limit-ioc', 'best', 'best-ioc']);
+  } finally {
+    close();
+  }
+});
+
+test('a confirmed Toss cancel prints both the new order number and the original one', { skip: python ? false : 'python not installed' }, async () => {
+  const s = tossSetup();
+  s.replies.set('GET /api/v1/orders/ORIG-1', {
+    orderId: 'ORIG-1', symbol: '005930', side: 'BUY', orderType: 'LIMIT', timeInForce: 'DAY', status: 'PENDING', price: '70000', quantity: '10',
+    orderAmount: null, currency: 'KRW', orderedAt: '2026-12-15T09:30:00+09:00', canceledAt: null,
+    execution: { filledQuantity: '0', averageFilledPrice: null, filledAmount: null, commission: null, tax: null, filledAt: null, settlementDate: null },
+  });
+  s.replies.set('POST /api/v1/orders/ORIG-1/cancel', { orderId: 'CANCEL-2' });
+  const { run, close } = await startClient(s.app, s.dir);
+  try {
+    const r = await run(['cancel', 'ORIG-1', '005930', '--confirm'], s.cred);
+    assert.equal(r.code, 0, r.err);
+    const out = JSON.parse(r.out);
+    assert.deepEqual([out.outcome, out.orderNo, out.originalOrderNo, out.brokerName], ['accepted', 'CANCEL-2', 'ORIG-1', '토스증권']);
+  } finally {
+    close();
+  }
+});
+
+test('the help names the service 중계 서버, shows broker and features for me, lists --confirm-high-value, and labels exactly the commands Toss lacks', async () => {
+  const { app } = setup();
+  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const help = py.split('"""')[1];
+  assert.match(help.split('\n')[0], /^중계 서버 클라이언트/);
+  assert.match(help, /python3 kiwoom_gw\.py me +[^\n]*증권사[^\n]*되는 기능/);
+  assert.match(help, /python3 kiwoom_gw\.py buy [^\n]*--confirm-high-value/);
+  assert.match(help, /--confirm-high-value[\s\S]*buy, sell, modify/);
+  assert.match(help, /NOT_SUPPORTED[^\n]*1/, 'the exit codes name NOT_SUPPORTED');
+  const toss = tossBroker({ client: new TossClient({ rest: 'https://toss.invalid' }) });
+  const commands = (Object.entries(FEATURE_COMMANDS) as [Feature, string[]][]).flatMap(([f, cmds]) => cmds.map((c) => ({ f, c })))
+    .sort((a, b) => b.c.length - a.c.length);
+  const lines = help.split('\n');
+  let labelled = 0;
+  lines.forEach((line, i) => {
+    if (!line.startsWith('  python3 kiwoom_gw.py ') || line.startsWith('  python3 kiwoom_gw.py me ')) return;
+    const rest = line.slice('  python3 kiwoom_gw.py '.length);
+    const hit = commands.find(({ c }) => rest === c || rest.startsWith(`${c} `));
+    assert.ok(hit, `a feature for: ${line}`);
+    let entry = line;
+    for (let j = i + 1; j < lines.length && /^ {10,}\S/.test(lines[j]); j++) entry += `\n${lines[j]}`;
+    const label = entry.includes('[키움증권만]');
+    if (label) labelled += 1;
+    if (toss.features[hit!.f] === false) assert.ok(label, `${hit!.c} is labelled Kiwoom-only`);
+    else if (!entry.includes('--type')) assert.ok(!label, `${hit!.c} is not labelled Kiwoom-only`);
+    else assert.ok(label, 'the other order types are Kiwoom-only');
+  });
+  assert.ok(labelled > 20);
+  assert.match(help, /\[키움증권만\][^\n]*(표시|계정)/, 'the help says what the label means');
+  // 표시가 붙은 명령은 501, 표시가 붙은 값(--type)은 400. 400 의 code·allowed 는 중계 서버가 아는 값일 때만
+  assert.match(help, /그 명령은 501 \(code NOT_SUPPORTED\),\s+그 값은 400/);
+  assert.match(help, /목록에 없는 값은 400 이고,\s+중계 서버가 아는 값인데 내 증권사가 받지 않는 값이면 code NOT_SUPPORTED 와 allowed/);
+  // 통합 키가 없을 때의 안내는 증권사에 상관없는 말 (키움 키 모양을 적지 않는다)
+  assert.ok(py.includes('통합 키(초대 화면에서 만든 값 하나)를 이 변수로 넘기세요'));
+  assert.ok(!py.includes('접속토큰.앱키.시크릿'));
 });

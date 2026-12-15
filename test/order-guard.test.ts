@@ -15,7 +15,10 @@ import { BrokerError, type Broker, type OpCtx } from '../src/brokers/types.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
 import { placeOrder, runPrepared, type OrderTools, type PreparedOrder, type Sent } from '../src/orders.ts';
-import { currentConsent } from './helpers.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
+import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { KIWOOM_ONBOARDING } from '../src/brokers/kiwoom/onboarding.ts';
+import { currentConsent, ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 /** 증권사가 답한 오류. refused: 요청을 거절한다고 답했는가 */
 class TossError extends BrokerError {
@@ -31,6 +34,8 @@ class TossError extends BrokerError {
 }
 
 const UNKNOWN = '토스 응답을 받지 못해 접수됐는지 알 수 없습니다.';
+/** 주문 미리보기·결과 끝에 공통 코드가 붙이는 증권사 칸 */
+const TOSS_KEYS = { broker: 'toss', brokerName: '토스증권' } as const;
 const DUPLICATE = '같은 예약을 10초 안에 다시 보내서 막았습니다. 토스에는 보내지 않았습니다.';
 
 interface Script {
@@ -40,6 +45,8 @@ interface Script {
   override?: Partial<PreparedOrder>;
   /** 증권사가 PreparedOrder 를 만들기 전에 받은 본문을 고쳐 쓴다 */
   editBody?: (body: Record<string, unknown>) => void;
+  /** 매수·매도: beginOrder 가 세션을 돌려주기 전에 (증권사 기다림 중) */
+  begin?: () => void;
   /** 매수·매도 세션 */
   orderSend?: OrderSession['send'];
   fill?: OrderSession['fill'];
@@ -79,6 +86,7 @@ function toss(script: Script = {}) {
   const off = Object.fromEntries(Object.keys(FEATURES).map((f) => [f, false])) as FeatureTable;
   const broker: Broker<{ key: string }> = {
     id: 'toss', name: '토스증권', shortName: '토스', modes: ['real'],
+    ...KIWOOM_ONBOARDING,
     parseCreds: ([key]) => ({ key: key! }),
     fingerprint: (creds) => `toss:${creds.key}`,
     prove: async () => {},
@@ -87,6 +95,7 @@ function toss(script: Script = {}) {
     ops: {
       beginOrder: async () => {
         count.begin += 1;
+        script.begin?.();
         return {
           send: () => {
             count.orderSend += 1;
@@ -140,7 +149,7 @@ function setup(t: { broker: Broker<{ key: string }> }) {
   });
   const user = store.createUser({ name: 'a', mode: 'real', permissions: ['buy', 'sell'], broker: 'toss' });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
-  store.updateUser(user.id, { consent: currentConsent(), keyPin: t.broker.fingerprint(t.broker.parseCreds(['KEY-1', 'SECRET-1'])) });
+  store.updateUser(user.id, { consent: { ...currentConsent(), broker: 'toss' }, keyPin: t.broker.fingerprint(t.broker.parseCreds(['KEY-1', 'SECRET-1'])) });
   const headers = { authorization: `Bearer ${token}.KEY-1.SECRET-1` };
   const post = (path: string, body: unknown) =>
     app.request(path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -158,7 +167,7 @@ test('a cancel without confirm is a preview: send is not called and nothing is l
   assert.equal(r.status, 200);
   const body: any = await r.json();
   assert.equal(body.preview, true);
-  assert.deepEqual(body, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '아직 보내지 않았습니다.' });
+  assert.deepEqual(body, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '아직 보내지 않았습니다.', ...TOSS_KEYS });
   assert.equal(t.count.send, 0);
   assert.equal(orderLog.recent(10).length, 0);
 
@@ -176,8 +185,8 @@ test('a cancel without confirm is a preview: send is not called and nothing is l
     },
   };
   const tools = { log: orderLog, now: Date.now, recentOrders: new Map<string, number>() };
-  const direct = await runPrepared(t.broker, { user, creds: { key: 'KEY-1' } }, p, false, tools);
-  assert.deepEqual(direct, { status: 200, body: { preview: true, order: { action: 'cancel' }, message: '미리보기' } });
+  const direct = await runPrepared(t.broker, { user, creds: { key: 'KEY-1' } }, p, false, tools, () => {});
+  assert.deepEqual(direct, { status: 200, body: { preview: true, order: { action: 'cancel' }, message: '미리보기', ...TOSS_KEYS } });
   assert.equal(sends, 0);
   assert.equal(orderLog.recent(10).length, 0);
 });
@@ -274,6 +283,8 @@ test('the duplicate block is per user and per broker', async () => {
   const tools: OrderTools = { log: orderLog, now: Date.now, recentOrders: new Map() };
   const other: Broker<{ key: string }> = { ...t.broker, id: 'kiwoom' };
   const creds = { key: 'KEY-1' };
+  /** 사용자가 그대로라는 확인 (라우트가 주는 것 대신) */
+  const same = () => {};
   let sends = 0;
   const reserve = (): PreparedOrder => ({
     summary: { side: 'buy' },
@@ -287,18 +298,18 @@ test('the duplicate block is per user and per broker', async () => {
     },
   });
   // 같은 예약이라도 다른 사용자·다른 증권사는 막지 않는다. 같은 사용자·같은 증권사만 막는다
-  assert.equal((await runPrepared(t.broker, { user: a, creds }, reserve(), true, tools)).status, 200);
-  assert.equal((await runPrepared(t.broker, { user: b, creds }, reserve(), true, tools)).status, 200, 'another user');
-  assert.equal((await runPrepared(other, { user: a, creds }, reserve(), true, tools)).status, 200, 'another broker');
-  assert.equal((await runPrepared(t.broker, { user: a, creds }, reserve(), true, tools)).status, 409, 'same user and broker');
+  assert.equal((await runPrepared(t.broker, { user: a, creds }, reserve(), true, tools, same)).status, 200);
+  assert.equal((await runPrepared(t.broker, { user: b, creds }, reserve(), true, tools, same)).status, 200, 'another user');
+  assert.equal((await runPrepared(other, { user: a, creds }, reserve(), true, tools, same)).status, 200, 'another broker');
+  assert.equal((await runPrepared(t.broker, { user: a, creds }, reserve(), true, tools, same)).status, 409, 'same user and broker');
   assert.equal(sends, 3);
 
   // 매수·매도(placeOrder)도 같다
-  const buy = { code: '005930', qty: 1, type: 'market' as const, price: null, confirm: true, waitSec: 0 };
-  assert.equal((await placeOrder(t.broker, { user: a, creds }, 'buy', buy, tools)).status, 200);
-  assert.equal((await placeOrder(t.broker, { user: b, creds }, 'buy', buy, tools)).status, 200, 'another user');
-  assert.equal((await placeOrder(other, { user: a, creds }, 'buy', buy, tools)).status, 200, 'another broker');
-  assert.equal((await placeOrder(t.broker, { user: a, creds }, 'buy', buy, tools)).status, 409, 'same user and broker');
+  const buy = { code: '005930', qty: 1, type: 'market' as const, price: null, confirm: true, waitSec: 0, confirmHighValue: false };
+  assert.equal((await placeOrder(t.broker, { user: a, creds }, 'buy', buy, tools, same)).status, 200);
+  assert.equal((await placeOrder(t.broker, { user: b, creds }, 'buy', buy, tools, same)).status, 200, 'another user');
+  assert.equal((await placeOrder(other, { user: a, creds }, 'buy', buy, tools, same)).status, 200, 'another broker');
+  assert.equal((await placeOrder(t.broker, { user: a, creds }, 'buy', buy, tools, same)).status, 409, 'same user and broker');
   assert.equal(t.count.orderSend, 3);
 });
 
@@ -320,14 +331,14 @@ test('a broker cannot overwrite the user, broker or outcome in the log or the an
   });
   const { post, orderLog, user } = setup(t);
   const preview: any = await (await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930' })).json();
-  assert.deepEqual(Object.keys(preview), ['preview', 'order', 'message']);
-  assert.deepEqual(preview, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '미리보기' });
+  assert.deepEqual(Object.keys(preview), ['preview', 'order', 'message', 'broker', 'brokerName']);
+  assert.deepEqual(preview, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '미리보기', ...TOSS_KEYS });
 
   const r = await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930', confirm: true });
   assert.equal(r.status, 200);
   const body: any = await r.json();
-  assert.deepEqual(Object.keys(body), ['ok', 'outcome', 'orderNo', 'message', 'order']);
-  assert.deepEqual(body, { ok: true, outcome: 'accepted', orderNo: 'T-1', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' } });
+  assert.deepEqual(Object.keys(body), ['ok', 'outcome', 'orderNo', 'message', 'order', 'broker', 'brokerName']);
+  assert.deepEqual(body, { ok: true, outcome: 'accepted', orderNo: 'T-1', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' }, ...TOSS_KEYS });
   const entries = orderLog.recent(10);
   assert.equal(entries.length, 1);
   assert.deepEqual(Object.keys(entries[0]), [
@@ -352,13 +363,13 @@ test('a broker cannot rewrite the answer through toJSON in its preview or reply'
   });
   const { post, orderLog } = setup(t);
   const preview: any = await (await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930' })).json();
-  assert.deepEqual(preview, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '미리보기' });
+  assert.deepEqual(preview, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '미리보기', ...TOSS_KEYS });
 
   const r = await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930', confirm: true });
   assert.equal(r.status, 200);
   const body: any = await r.json();
-  assert.deepEqual(Object.keys(body), ['ok', 'outcome', 'orderNo', 'message', 'order']);
-  assert.deepEqual(body, { ok: true, outcome: 'accepted', orderNo: 'T-1', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' } });
+  assert.deepEqual(Object.keys(body), ['ok', 'outcome', 'orderNo', 'message', 'order', 'broker', 'brokerName']);
+  assert.deepEqual(body, { ok: true, outcome: 'accepted', orderNo: 'T-1', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' }, ...TOSS_KEYS });
   assert.equal(t.count.send, 1);
   assert.deepEqual(orderLog.recent(10).map((e) => [e.outcome, e.orderNo, e.message]), [['accepted', 'T-1', '접수했습니다']]);
 });
@@ -474,7 +485,7 @@ test('(5) an accepted send whose answer has no JSON form is still accepted: the 
   const { post, orderLog } = setup(t);
   const r = await post('/api/orders/cancel', CANCEL);
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, outcome: 'accepted', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' } });
+  assert.deepEqual(await r.json(), { ok: true, outcome: 'accepted', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' }, ...TOSS_KEYS });
   assert.equal(t.count.send, 1);
   assert.deepEqual(lines(orderLog), [['accepted', 'T-1', '접수했습니다']]);
 
@@ -773,6 +784,156 @@ test('order messages and the log name the user broker', async () => {
   assert.equal(t.count.orderSend, 1);
 });
 
+test('order previews and results carry broker and brokerName from the port, after their other keys', async () => {
+  const t = toss();
+  const { post } = setup(t);
+  const read = async (path: string, body: unknown) => {
+    const r = await post(path, body);
+    return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+  };
+  const tail = (b: Record<string, unknown>) => Object.keys(b).slice(-2);
+  const { confirm: _confirm, ...preview } = BUY;
+  const cases: [string, unknown, number, string[]][] = [
+    ['/api/orders/buy', preview, 200, ['preview', 'order', 'typeName', 'message', 'broker', 'brokerName']],
+    ['/api/orders/buy', BUY, 200, ['ok', 'outcome', 'orderNo', 'message', 'order', 'fill', 'broker', 'brokerName']],
+    ['/api/orders/cancel', { orderNo: 'A-1', code: '005930' }, 200, ['preview', 'order', 'message', 'broker', 'brokerName']],
+    ['/api/orders/cancel', CANCEL, 200, ['ok', 'outcome', 'orderNo', 'message', 'order', 'broker', 'brokerName']],
+    ['/api/reservations/cancel', CANCEL_RESERVATION, 200, ['preview', 'order', 'message', 'broker', 'brokerName']],
+  ];
+  for (const [path, body, status, keys] of cases) {
+    const r = await read(path, body);
+    assert.equal(r.status, status, path);
+    assert.deepEqual(Object.keys(r.body), keys, path);
+    assert.deepEqual([r.body.broker, r.body.brokerName], ['toss', '토스증권'], path);
+  }
+
+  // 거절·알 수 없음도 끝에 같은 두 칸
+  const refused = toss({ orderSend: async () => { throw new TossError('주문가능금액이 부족합니다', true); } });
+  const rej = await setup(refused).post('/api/orders/buy', BUY);
+  const rejBody = (await rej.json()) as Record<string, unknown>;
+  assert.deepEqual([rej.status, Object.keys(rejBody)], [422, ['ok', 'outcome', 'error', 'order', 'broker', 'brokerName']]);
+  const lost = toss({ send: async () => { throw new Error('연결이 끊겼습니다'); } });
+  const unk = await setup(lost).post('/api/orders/cancel', CANCEL);
+  const unkBody = (await unk.json()) as Record<string, unknown>;
+  assert.deepEqual([unk.status, unkBody.outcome, tail(unkBody), unkBody.broker, unkBody.brokerName], [500, 'unknown', ['broker', 'brokerName'], 'toss', '토스증권']);
+
+  // 같은 주문 막기(409)는 결과가 아니라 그대로
+  const again = await post('/api/orders/buy', BUY);
+  assert.equal(again.status, 409);
+  assert.deepEqual(Object.keys((await again.json()) as object), ['ok', 'error', 'order']);
+});
+
+test('a broker op cannot overwrite broker or brokerName through its preview or its reply', async () => {
+  const t = toss({
+    override: { preview: () => ({ broker: 'kiwoom', brokerName: '키움증권', message: '미리보기' }) },
+    send: async () => ({ log: { orderNo: 'T-1' }, reply: { orderNo: 'T-1', broker: 'kiwoom', brokerName: '키움증권' }, message: '접수했습니다' }),
+  });
+  const { post } = setup(t);
+  const preview: any = await (await post('/api/orders/cancel', { orderNo: 'A-1', code: '005930' })).json();
+  assert.deepEqual(preview, { preview: true, order: { action: 'cancel', orderNo: 'A-1' }, message: '미리보기', broker: 'toss', brokerName: '토스증권' });
+  const r = await post('/api/orders/cancel', CANCEL);
+  assert.deepEqual(await r.json(), {
+    ok: true, outcome: 'accepted', orderNo: 'T-1', message: '접수했습니다', order: { action: 'cancel', orderNo: 'A-1' }, broker: 'toss', brokerName: '토스증권',
+  });
+});
+
+test('a buy or sell preview of a broker without mock trading says every order is real; one with mock keeps the old text', async () => {
+  const BASE = '아직 주문하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.';
+  const t = toss();
+  const { post } = setup(t);
+  const { confirm: _confirm, ...preview } = BUY;
+  const real: any = await (await post('/api/orders/sell', preview)).json();
+  assert.equal(real.message, `${BASE} 토스에는 모의투자가 없어 모든 주문이 실제 주문입니다.`);
+  const both = setup({ broker: { ...t.broker, modes: ['mock', 'real'] } });
+  const mock: any = await (await both.post('/api/orders/sell', preview)).json();
+  assert.equal(mock.message, BASE);
+  assert.equal(t.count.orderSend, 0);
+});
+
+test('confirmHighValue is read like confirm: only true is true, a non-boolean is 400, and it reaches the broker op', async () => {
+  const seen: unknown[] = [];
+  const t = toss();
+  const broker: Broker<{ key: string }> = {
+    ...t.broker,
+    ops: { ...t.broker.ops, beginOrder: async (ctx, side, order) => { seen.push(order.confirmHighValue); return t.broker.ops.beginOrder!(ctx, side, order); } },
+  };
+  const { post } = setup({ broker });
+  for (const [extra, want] of [[{}, false], [{ confirmHighValue: false }, false], [{ confirmHighValue: true }, true]] as const) {
+    assert.equal((await post('/api/orders/buy', { ...BUY, qty: seen.length + 1, ...extra })).status, 200, JSON.stringify(extra));
+    assert.equal(seen.at(-1), want, JSON.stringify(extra));
+  }
+  for (const bad of ['true', 1, null]) {
+    const r = await post('/api/orders/buy', { ...BUY, qty: 9, confirmHighValue: bad });
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.deepEqual(await r.json(), { error: 'confirmHighValue 는 true 또는 false 입니다.' });
+  }
+  assert.equal(t.count.orderSend, 3);
+});
+
+test('Kiwoom order previews and results carry broker kiwoom and 키움증권 after their other keys; confirmHighValue is accepted and ignored', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kb-guard-kiwoom-'));
+  const store = new Store(join(dir, 'users.json'));
+  const fake = new FakeKiwoom();
+  const orderLog = new OrderLog(join(dir, 'orders.jsonl'));
+  const app = createApp({
+    store, brokers: kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, fake.fetch), fillCheckWaitsMs: [0] }), orderLog,
+    admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
+  });
+  const user = store.createUser({ name: 'k', mode: 'mock', permissions: ['buy', 'sell'] });
+  const { token } = store.redeemInvite(store.createInvite(user.id))!;
+  store.updateUser(user.id, { consent: currentConsent(), keyPin: keyFingerprint('KIWOOM-APP-KEY') });
+  const post = async (path: string, body: unknown) => {
+    const r = await app.request(path, {
+      method: 'POST', headers: { authorization: `Bearer ${token}.KIWOOM-APP-KEY.KIWOOM-SECRET`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+  const brokerKeys = { broker: 'kiwoom', brokerName: '키움증권' };
+  const order = { side: 'buy', code: '005930', qty: 1, type: 'market', price: null, mode: 'mock' };
+
+  assert.deepEqual(await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market' }), {
+    status: 200,
+    body: {
+      preview: true, order, typeName: '시장가',
+      message: '아직 주문하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.', ...brokerKeys,
+    },
+  });
+  fake.reply('/api/dostk/ordr', { body: { return_code: 0, return_msg: '매수주문이 완료되었습니다', ord_no: '0000123' } });
+  const accepted = await post('/api/orders/buy', { code: '005930', qty: 1, type: 'market', confirm: true, confirmHighValue: true });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(Object.keys(accepted.body), ['ok', 'outcome', 'orderNo', 'message', 'order', 'fill', 'broker', 'brokerName']);
+  assert.deepEqual(
+    [accepted.body.ok, accepted.body.outcome, accepted.body.orderNo, accepted.body.message, accepted.body.order, accepted.body.broker, accepted.body.brokerName],
+    [true, 'accepted', '0000123', '매수주문이 완료되었습니다', order, 'kiwoom', '키움증권'],
+  );
+  const ordr = fake.apiCalls().filter((c) => c.headers['api-id'] === 'kt10000');
+  assert.deepEqual(ordr.map((c) => c.body), [{ dmst_stex_tp: 'KRX', stk_cd: '005930', ord_qty: '1', ord_uv: '', trde_tp: '3' }], 'confirmHighValue is not sent to Kiwoom');
+
+  fake.reply('/api/dostk/ordr', { body: { return_code: 20, return_msg: '주문가능금액이 부족합니다' } });
+  const refused = await post('/api/orders/sell', { code: '005930', qty: 2, type: 'market', confirm: true });
+  assert.equal(refused.status, 422);
+  assert.deepEqual(Object.keys(refused.body), ['ok', 'outcome', 'error', 'order', 'broker', 'brokerName']);
+
+  const cancel = { orderNo: '0000123', code: '005930' };
+  assert.deepEqual(await post('/api/orders/cancel', cancel), {
+    status: 200,
+    body: {
+      preview: true, order: { action: 'cancel', orderNo: '0000123', code: '005930', qty: 0, price: null, mode: 'mock' },
+      message: '아직 취소하지 않았습니다 (qty 0 = 남은 수량 전부). 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.', ...brokerKeys,
+    },
+  });
+  fake.reply('/api/dostk/ordr', { body: { return_code: 0, return_msg: '취소주문이 완료되었습니다', ord_no: '0000124' } });
+  assert.deepEqual(await post('/api/orders/cancel', { ...cancel, confirm: true }), {
+    status: 200,
+    body: {
+      ok: true, outcome: 'accepted', orderNo: '0000124', message: '취소주문이 완료되었습니다',
+      order: { action: 'cancel', orderNo: '0000123', code: '005930', qty: 0, price: null, mode: 'mock' }, ...brokerKeys,
+    },
+  });
+  // 기록 줄에는 broker 만 (brokerName 은 답에만)
+  assert.ok(orderLog.recent(10).every((e) => e.broker === 'kiwoom' && !('brokerName' in e)));
+});
+
 test('the accepted entry is in the log before the fill check runs', async () => {
   let log: OrderLog | undefined;
   let seen: string | undefined;
@@ -787,4 +948,111 @@ test('the accepted entry is in the log before the fill check runs', async () => 
   const r = await s.post('/api/orders/buy', BUY);
   assert.equal(r.status, 200);
   assert.equal(seen, 'accepted');
+});
+
+// ── 보내기 직전에 사용자를 다시 본다 (증권사를 기다리는 사이 정지·증권사 변경) ──────────
+
+const ORDER_KINDS = [
+  { name: 'buy', path: '/api/orders/buy', body: BUY },
+  { name: 'sell', path: '/api/orders/sell', body: BUY },
+  { name: 'cancel', path: '/api/orders/cancel', body: { orderNo: 'A-1', code: '005930', confirm: true } },
+  { name: 'modify', path: '/api/orders/modify', body: { orderNo: 'A-1', code: '005930', confirm: true } },
+  { name: 'reserve', path: '/api/reservations/buy', body: RESERVE },
+  { name: 'reserve-cancel', path: '/api/reservations/cancel', body: { seq: '7', confirm: true } },
+] as const;
+
+/** 증권사 기능을 기다리는 사이 change 를 하고, 보낼 차례에 그 요청이 어떻게 끝나는지 */
+async function changedDuringOp(kind: (typeof ORDER_KINDS)[number], change: (s: ReturnType<typeof setup>) => void) {
+  let s!: ReturnType<typeof setup>;
+  const hook = () => change(s);
+  const t = toss(kind.name === 'buy' || kind.name === 'sell' ? { begin: hook } : { editBody: hook });
+  s = setup(t);
+  const r = await s.post(kind.path, kind.body);
+  return { r, t, s };
+}
+
+test('an order whose user is suspended while the broker op is awaited is not sent and not logged, and gets the suspended answer a new request would get (403)', async () => {
+  for (const kind of ORDER_KINDS) {
+    const { r, t, s } = await changedDuringOp(kind, (x) => x.store.updateUser(x.user.id, { status: 'suspended' }));
+    assert.equal(r.status, 403, kind.name);
+    assert.deepEqual(await r.json(), { error: '사용이 정지된 계정입니다. 운영자에게 문의하세요.' }, kind.name);
+    assert.equal(t.count.orderSend + t.count.send, 0, `${kind.name}: nothing sent`);
+    assert.equal(s.orderLog.recent(10).length, 0, `${kind.name}: no log line`);
+    if (kind.name === 'buy' || kind.name === 'sell') assert.equal(t.count.close, 1, `${kind.name}: the session is closed`);
+  }
+});
+
+test('an order whose user is switched to another broker while the broker op is awaited is not sent and not logged, and gets the dead-token answer (401)', async () => {
+  for (const kind of ORDER_KINDS) {
+    const { r, t, s } = await changedDuringOp(kind, (x) => x.store.switchBroker(x.user.id, 'kiwoom', 'real', ['buy', 'sell']));
+    assert.equal(r.status, 401, kind.name);
+    assert.deepEqual(await r.json(), { error: '접속 토큰이 없거나 올바르지 않습니다.' }, kind.name);
+    assert.equal(t.count.orderSend + t.count.send, 0, `${kind.name}: nothing sent`);
+    assert.equal(s.orderLog.recent(10).length, 0, `${kind.name}: no log line`);
+  }
+});
+
+test('an order whose access token is reissued while the broker op is awaited is not sent and not logged (401)', async () => {
+  for (const kind of ORDER_KINDS) {
+    const { r, t, s } = await changedDuringOp(kind, (x) => x.store.issueToken(x.user.id));
+    assert.equal(r.status, 401, kind.name);
+    assert.deepEqual(await r.json(), { error: '접속 토큰이 없거나 올바르지 않습니다.' }, kind.name);
+    assert.equal(t.count.orderSend + t.count.send, 0, `${kind.name}: nothing sent`);
+    assert.equal(s.orderLog.recent(10).length, 0, `${kind.name}: no log line`);
+  }
+});
+
+test('a prepared order blocked because its user changed records no duplicate key, and a changed user gets 401/403 rather than the 409 duplicate answer', async () => {
+  // 정지된 사이 막힌 예약: 다시 사용 중이 되어 같은 예약을 곧바로 보내면 409 가 아니라 보낸다
+  let suspendOnce = true;
+  let s!: ReturnType<typeof setup>;
+  const t = toss({
+    editBody: () => {
+      if (!suspendOnce) return;
+      suspendOnce = false;
+      s.store.updateUser(s.user.id, { status: 'suspended' });
+    },
+  });
+  s = setup(t);
+  assert.equal((await s.post('/api/reservations/buy', RESERVE)).status, 403);
+  s.store.updateUser(s.user.id, { status: 'active' });
+  const retry = await s.post('/api/reservations/buy', RESERVE);
+  assert.equal(retry.status, 200, 'the blocked order left no duplicate key');
+  assert.equal(t.count.send, 1);
+
+  // 같은 예약을 한 번 보낸 뒤, 다음 같은 예약을 기다리는 사이 정지·재발급되면 409 가 아니라 새 요청의 답
+  for (const [change, status] of [
+    [(x: ReturnType<typeof setup>) => x.store.updateUser(x.user.id, { status: 'suspended' }), 403],
+    [(x: ReturnType<typeof setup>) => { x.store.issueToken(x.user.id); }, 401],
+  ] as const) {
+    let armed = false;
+    let s2!: ReturnType<typeof setup>;
+    const t2 = toss({ editBody: () => { if (armed) change(s2); } });
+    s2 = setup(t2);
+    assert.equal((await s2.post('/api/reservations/buy', RESERVE)).status, 200);
+    armed = true;
+    const r = await s2.post('/api/reservations/buy', RESERVE);
+    assert.equal(r.status, status);
+    assert.equal(t2.count.send, 1, 'sent once only');
+    assert.equal(s2.orderLog.recent(10).length, 1, 'only the first one is logged');
+  }
+});
+
+test('an order whose access token is reissued right after the key proof, before the request re-reads its user, is not sent (the check uses the token the request authenticated with)', async () => {
+  for (const kind of ORDER_KINDS) {
+    const t = toss();
+    const s = setup(t);
+    s.store.updateUser(s.user.id, { keyPin: null }); // 이 요청이 키를 증명하고 묶는다
+    const updateUser = s.store.updateUser.bind(s.store);
+    s.store.updateUser = ((id, patch) => {
+      const u = updateUser(id, patch);
+      if (patch.keyPin) s.store.issueToken(id); // 묶은 바로 뒤 (증명 확인 다음, 미들웨어가 다시 읽기 전) 재발급
+      return u;
+    }) as typeof s.store.updateUser;
+    const r = await s.post(kind.path, kind.body);
+    assert.equal(r.status, 401, kind.name);
+    assert.deepEqual(await r.json(), { error: '접속 토큰이 없거나 올바르지 않습니다.' }, kind.name);
+    assert.equal(t.count.orderSend + t.count.send, 0, `${kind.name}: nothing sent`);
+    assert.equal(s.orderLog.recent(10).length, 0, `${kind.name}: no log line`);
+  }
 });

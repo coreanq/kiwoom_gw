@@ -8,11 +8,10 @@ import { makeAccessVerifier } from './access.ts';
 import { createApp } from './app.ts';
 import { OrderLog } from './audit.ts';
 import { loadConfig } from './config.ts';
-import { KiwoomClient } from './brokers/kiwoom/client.ts';
-import { kiwoomBroker } from './brokers/kiwoom/index.ts';
 import { purgeAndNotify } from './link-mail.ts';
 import { cloudflareSender, Mailer } from './mailer.ts';
 import { hasMailDomain, turnstileVerifier } from './public-guard.ts';
+import { serverBrokers } from './server-brokers.ts';
 import { Store } from './store.ts';
 
 const config = loadConfig();
@@ -36,9 +35,13 @@ const mailer = config.email
 
 const orderLog = new OrderLog(join(config.dataDir, 'orders.jsonl'));
 
+// 키움은 언제나, 토스증권은 TOSS_ENABLED 가 0 이 아니면. 로그에는 증권사 이름만
+const brokers = serverBrokers(config);
+console.log(`[kiwoom-gw] 등록한 증권사: ${Object.values(brokers).flatMap((b) => (b ? [b.name] : [])).join(', ')}`);
+
 const app = createApp({
   store,
-  brokers: { kiwoom: kiwoomBroker({ client: new KiwoomClient(config.endpoints) }) },
+  brokers,
   orderLog,
   admin: { verify: makeAccessVerifier(config.access) },
   site: { publicOrigin: config.publicOrigin, serverIp: config.serverIp },

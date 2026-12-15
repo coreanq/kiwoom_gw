@@ -6,16 +6,21 @@
 export function clientScript(origin: string): string {
   return String.raw`#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""키움 중계 서버 클라이언트 (AI 에이전트용: Muse, Grok Bot 등). 이 파일은 고치지 말고 그대로 쓰세요.
+"""중계 서버 클라이언트 (AI 에이전트용: Muse, Grok Bot 등). 이 파일은 고치지 말고 그대로 쓰세요.
 
 비밀 값은 환경 변수 KIWOOM_GW_CREDENTIAL 하나로만 받습니다.
-  값: "<접속 토큰>.<키움 앱 키>.<키움 시크릿 키>" (점 두 개로 이어 붙인 한 값)
+  값: 초대 화면에서 만든 통합 키 한 값 (접속 토큰과 증권사 키를 점으로 이어 붙인 것.
+      키움증권은 "<접속 토큰>.<키움 앱 키>.<키움 시크릿 키>")
   에이전트 보안 저장소의 값을 이 변수로 넘기세요 (Muse 는 항목 kiwoom-gw, Grok Bot 은 이 이름의 비밀).
   명령줄, 코드, 파일, 대화에 값을 적지 말고, 변수 값을 출력(echo, print, env)하지 마세요.
   이 스크립트는 그 값을 화면이나 파일에 쓰지 않습니다.
 
 명령 (결과는 JSON 으로 출력):
-  python3 kiwoom_gw.py me                          내 이름, 모의/실전, 권한
+  [키움증권만] 표시는 키움증권 계정에서만 되는 명령과 값입니다. 다른 증권사 계정에서 그 명령은 501 (code NOT_SUPPORTED),
+  그 값은 400 이 옵니다. 내 계정에서 되는 기능과 값(차트 단위, 주문 유형)은 me 의 features 에 있습니다. 목록에 없는 값은 400 이고,
+  중계 서버가 아는 값인데 내 증권사가 받지 않는 값이면 code NOT_SUPPORTED 와 allowed(되는 값)가 같이 옵니다.
+  모두 중계 서버가 아무것도 보내지 않은 답입니다.
+  python3 kiwoom_gw.py me                          내 이름, 증권사, 모의/실전, 권한, 되는 기능(features)
   python3 kiwoom_gw.py stock 005930                종목 기본정보
   python3 kiwoom_gw.py chart 005930 day [--count 60] [--date 20261210]
                                                    차트 (tick, minute, day, week, month, year)
@@ -26,72 +31,77 @@ export function clientScript(origin: string): string {
   python3 kiwoom_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
   python3 kiwoom_gw.py index 001 day [--count 60]  업종 지수 차트 (day, minute [단위])
   python3 kiwoom_gw.py investors 005930 [--date 20261201] [--by qty] [--count 20]
-                                                   종목별 투자자 일별 순매수 (by: amount 금액, qty 수량)
+                                                   [키움증권만] 종목별 투자자 일별 순매수 (by: amount 금액, qty 수량)
   python3 kiwoom_gw.py investors-total 005930 20261101 [20261211] [--by qty]
-                                                   기간 합계 투자자별 순매수
+                                                   [키움증권만] 기간 합계 투자자별 순매수
   python3 kiwoom_gw.py market-investors [foreign] [--market kospi] [--count 20]
-                                                   장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp)
-  python3 kiwoom_gw.py strength 005930 [day]       체결강도 추이 (기본 시간별, day 는 일별)
-  python3 kiwoom_gw.py after-hours 005930          시간외단일가 시세와 호가
-  python3 kiwoom_gw.py short 005930 [시작일] [종료일]  공매도 추이 (기본 최근 30일)
-  python3 kiwoom_gw.py credit 005930 [--date 20261201]  신용융자 매매 동향
+                                                   [키움증권만] 장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp)
+  python3 kiwoom_gw.py strength 005930 [day]       [키움증권만] 체결강도 추이 (기본 시간별, day 는 일별)
+  python3 kiwoom_gw.py after-hours 005930          [키움증권만] 시간외단일가 시세와 호가
+  python3 kiwoom_gw.py short 005930 [시작일] [종료일]  [키움증권만] 공매도 추이 (기본 최근 30일)
+  python3 kiwoom_gw.py credit 005930 [--date 20261201]  [키움증권만] 신용융자 매매 동향
   python3 kiwoom_gw.py rank change [--market all|kospi|kosdaq] [--direction up|down] [--count 20]
-                                                   순위 (change, volume, amount, surge, expected, credit, after-hours,
+                                                   [키움증권만] 순위 (change, volume, amount, surge, expected, credit, after-hours,
                                                    after-market, foreign, institution, investor [--investor foreign], streak)
   python3 kiwoom_gw.py themes [이름] [--code 005930] [--days 5] [--direction down]
-                                                   테마 목록
-  python3 kiwoom_gw.py theme 319 [--days 5]        테마 구성 종목
-  python3 kiwoom_gw.py sectors [kospi|kosdaq]      업종 지수 전체
-  python3 kiwoom_gw.py sector 013 [--count 20]     업종에 속한 종목 시세
+                                                   [키움증권만] 테마 목록
+  python3 kiwoom_gw.py theme 319 [--days 5]        [키움증권만] 테마 구성 종목
+  python3 kiwoom_gw.py sectors [kospi|kosdaq]      [키움증권만] 업종 지수 전체
+  python3 kiwoom_gw.py sector 013 [--count 20]     [키움증권만] 업종에 속한 종목 시세
   python3 kiwoom_gw.py sector-investors [kospi|kosdaq] [--date 20261201] [--by qty]
-                                                   업종별 투자자 순매수
-  python3 kiwoom_gw.py etf 069500 [보기]           ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
-  python3 kiwoom_gw.py etf list [--count 20]       전체 ETF 시세
+                                                   [키움증권만] 업종별 투자자 순매수
+  python3 kiwoom_gw.py etf 069500 [보기]           [키움증권만] ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
+  python3 kiwoom_gw.py etf list [--count 20]       [키움증권만] 전체 ETF 시세
   python3 kiwoom_gw.py news [검색어] [--code 005930] [--date 20261201] [--press 24]
-                                                   뉴스 목록 (키움 한도 초당 1회)
+                                                   [키움증권만] 뉴스 목록 (키움 한도 초당 1회)
   python3 kiwoom_gw.py news-detail 20261117-00083000-24-02
-                                                   뉴스 본문 (news 결과의 id)
-  python3 kiwoom_gw.py probe                       키움 접속 상태 확인 (주문 없음)
+                                                   [키움증권만] 뉴스 본문 (news 결과의 id)
+  python3 kiwoom_gw.py probe                       [키움증권만] 키움 접속 상태 확인 (주문 없음)
   python3 kiwoom_gw.py balance                     잔고
-  python3 kiwoom_gw.py cash                        예수금
+  python3 kiwoom_gw.py cash                        [키움증권만] 예수금
   python3 kiwoom_gw.py history 20261101 [20261211] [--type all|trade|buy|sell|cash|deposit|withdraw]
-                                                   위탁종합거래내역
+                                                   [키움증권만] 위탁종합거래내역
   python3 kiwoom_gw.py pnl 20261101 [20261211] [--code 005930]
-                                                   실현손익 (합계, 일별, 종목별)
-  python3 kiwoom_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세
-  python3 kiwoom_gw.py journal [20261120]          매매일지 (기본 오늘)
-  python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (주문일 없으면 오늘 등록한 예약)
+                                                   [키움증권만] 실현손익 (합계, 일별, 종목별)
+  python3 kiwoom_gw.py pnl-today 005930            [키움증권만] 오늘 그 종목의 실현손익 상세
+  python3 kiwoom_gw.py journal [20261120]          [키움증권만] 매매일지 (기본 오늘)
+  python3 kiwoom_gw.py reserved [주문일]           [키움증권만] 예약주문 내역 (주문일 없으면 오늘 등록한 예약)
   python3 kiwoom_gw.py reserved --registered 20261209
-                                                   그 등록일에 등록한 예약 (예전에 넣은 예약을 취소하려고 seq, registeredDate 를 볼 때)
+                                                   [키움증권만] 그 등록일에 등록한 예약 (예전에 넣은 예약을 취소하려고 seq, registeredDate 를 볼 때)
   python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (buy 또는 sell, 가격)
   python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
   python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
   python3 kiwoom_gw.py buy 005930 10 [가격] --type limit-ioc|best|best-ioc
-                                                   다른 주문 유형 (limit-ioc 는 가격 필요, best·best-ioc 는 가격 없음)
+                                                   [키움증권만] 다른 주문 유형 (limit-ioc 는 가격 필요, best·best-ioc 는 가격 없음)
   python3 kiwoom_gw.py buy 005930 10 --confirm [--wait 20]
                                                    실제 주문. 사용자가 미리보기를 승인한 뒤에만.
                                                    체결을 최대 --wait 초(기본 20, 0~45) 기다렸다가 답함. 0 이면 몇 초만 조회
   python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm] [--wait 20]   매도 (매수와 같은 방식)
+  python3 kiwoom_gw.py buy 005930 10 [가격] --confirm --confirm-high-value
+                                                   고액 주문 확인 (buy, sell, modify 에만). 증권사가 고액 주문이라 확인이 필요하다며
+                                                   거절(422)했을 때, 사용자에게 주문 금액을 확인받은 뒤에만 붙여 다시 보냄
   python3 kiwoom_gw.py orders                      미체결 주문
   python3 kiwoom_gw.py fills                       오늘 체결된 주문
-  python3 kiwoom_gw.py fills --date 20261201       그날 체결 하나하나
+  python3 kiwoom_gw.py fills --date 20261201       그날 체결 (키움증권은 체결 하나하나가 한 줄)
   python3 kiwoom_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
   python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]
-                                                   주문 취소 미리보기 (수량 없거나 0 = 남은 수량 전부)
-  python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]
-                                                   주문 정정 미리보기 (수량 0 = 남은 수량 전부)
+                                                   주문 취소 미리보기 (수량 없거나 0 = 남은 수량 전부. 일부 수량 취소는 키움증권만)
+  python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm] [--confirm-high-value]
+                                                   주문 정정 미리보기 (키움증권은 수량 0 = 남은 수량 전부.
+                                                   수량의 뜻과 정정할 수 있는 주문은 증권사마다 다름: 가이드)
   python3 kiwoom_gw.py reserve-buy 005930 10 [가격] [--confirm]
-                                                   예약 매수 미리보기 (가격 없으면 시장가, 있으면 지정가)
+                                                   [키움증권만] 예약 매수 미리보기 (가격 없으면 시장가, 있으면 지정가)
   python3 kiwoom_gw.py reserve-sell 005930 10 [가격] [--confirm]
-                                                   예약 매도 미리보기
+                                                   [키움증권만] 예약 매도 미리보기
   python3 kiwoom_gw.py reserve-cancel 예약번호 등록일 주문일 [구분] [--confirm]
-                                                   예약 취소 미리보기 (값은 reserved 결과의 seq, registeredDate, orderDate, kind. 구분 기본 1)
-  python3 kiwoom_gw.py conditions                  내 조건식 목록 (영웅문4 에서 저장한 것)
-  python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색
+                                                   [키움증권만] 예약 취소 미리보기 (값은 reserved 결과의 seq, registeredDate, orderDate, kind. 구분 기본 1)
+  python3 kiwoom_gw.py conditions                  [키움증권만] 내 조건식 목록 (영웅문4 에서 저장한 것)
+  python3 kiwoom_gw.py condition-search 0          [키움증권만] 조건식 seq 로 지금 시점 종목 검색
 
 종료 코드: 0 성공 / 1 서버가 거절 (출력된 error 를 사용자에게 그대로 전함)
            2 사용법이나 비밀 값 문제 / 3 중계 서버 접속 실패
            (--confirm 명령은 outcome 없는 5xx 응답도 3: 접수 여부를 모르니 다시 보내지 말고 먼저 확인)
+           (code 가 NOT_SUPPORTED 인 답은 501 이어도 1: 그 증권사에 없는 기능·값이라 아무것도 보내지 않음)
 파이썬에서 불러 쓸 때: import kiwoom_gw; kiwoom_gw.balance()  (실패하면 kiwoom_gw.GatewayError)
 """
 
@@ -121,7 +131,7 @@ class GatewayError(Exception):
 def _credential():
     value = os.environ.get("KIWOOM_GW_CREDENTIAL", "").strip()
     if not value:
-        raise UsageError("환경 변수 KIWOOM_GW_CREDENTIAL 이 없습니다. 에이전트 보안 저장소의 통합 키(초대 화면에서 만든 접속토큰.앱키.시크릿 한 값)를 이 변수로 넘기세요.")
+        raise UsageError("환경 변수 KIWOOM_GW_CREDENTIAL 이 없습니다. 에이전트 보안 저장소의 통합 키(초대 화면에서 만든 값 하나)를 이 변수로 넘기세요.")
     return value
 
 
@@ -174,7 +184,7 @@ def _query(pairs):
 
 
 def me():
-    """내 이름, mode(mock=모의투자, real=실전), permissions"""
+    """내 이름, mode(mock=모의투자, real=실전), permissions, broker·brokerName(증권사), features(되는 기능)"""
     return _call("GET", "/me")
 
 
@@ -347,7 +357,7 @@ def available(code, side, price):
     return _call("GET", "/orders/available" + _query([("code", code), ("side", side), ("price", int(price))]))
 
 
-def _order(side, code, qty, price=None, confirm=False, order_type=None, wait=20):
+def _order(side, code, qty, price=None, confirm=False, order_type=None, wait=20, confirm_high_value=False):
     if order_type is None:
         order_type = "market" if price is None else "limit"
     body = {"code": str(code), "qty": int(qty), "type": order_type, "waitSec": int(wait)}
@@ -355,24 +365,28 @@ def _order(side, code, qty, price=None, confirm=False, order_type=None, wait=20)
         body["price"] = int(price)
     if confirm:
         body["confirm"] = True
+    if confirm_high_value:
+        body["confirmHighValue"] = True
     return _call("POST", "/orders/" + side, body)
 
 
-def buy(code, qty, price=None, confirm=False, order_type=None, wait=20):
+def buy(code, qty, price=None, confirm=False, order_type=None, wait=20, confirm_high_value=False):
     """매수. price 가 없으면 시장가, 있으면 지정가(원).
-    order_type 으로 "limit-ioc"(가격 필요), "best", "best-ioc"(가격 없음)도 고를 수 있다.
+    order_type 으로 "limit-ioc"(가격 필요), "best", "best-ioc"(가격 없음)도 고를 수 있다 (키움증권만).
     confirm=False 면 미리보기만 돌아오고 주문은 나가지 않는다.
     미리보기를 사용자에게 보여 주고 승인을 받은 뒤에만 같은 값으로 confirm=True 를 보낸다.
     접수되면 중계 서버가 체결을 최대 wait 초(기본 20, 0~45) 기다렸다가 답한다. 다 체결되면 바로 답하고,
     기다리는 동안 주문을 다시 보내지 않는다. wait=0 이면 몇 초만 조회한다.
     fill.status: filled, partial, open, notFound, unknown, rejected(접수 뒤 거부, fill.reason 에 이유).
-    fill.source: realtime(키움 실시간 체결 통보로 확인), poll(미체결·체결 조회로 확인). wait=0 이면 source 없음."""
-    return _order("buy", code, qty, price, confirm, order_type, wait)
+    fill.source: realtime(키움 실시간 체결 통보로 확인), poll(미체결·체결 조회로 확인). wait=0 이면 키움증권은 source 없음.
+    (fill 의 상태와 값은 증권사마다 조금 다르다: 가이드)
+    confirm_high_value=True 는 증권사가 고액 주문이라 확인이 필요하다며 거절(422)한 뒤, 사용자에게 금액을 확인받았을 때만."""
+    return _order("buy", code, qty, price, confirm, order_type, wait, confirm_high_value)
 
 
-def sell(code, qty, price=None, confirm=False, order_type=None, wait=20):
+def sell(code, qty, price=None, confirm=False, order_type=None, wait=20, confirm_high_value=False):
     """매도. buy() 와 같은 방식 (confirm=False 면 미리보기만, wait 초까지 체결을 기다림)"""
-    return _order("sell", code, qty, price, confirm, order_type, wait)
+    return _order("sell", code, qty, price, confirm, order_type, wait, confirm_high_value)
 
 
 def open_orders():
@@ -386,23 +400,29 @@ def fills(date=None):
 
 
 def order_status(order_no, code):
-    """주문 하나의 상태. status: open(미체결), partial(일부 체결), filled(체결), notFound(오늘 미체결·체결에 없음)"""
+    """주문 하나의 상태. status: open(미체결), partial(일부 체결), filled(체결), notFound(오늘 미체결·체결에 없음).
+    키움증권은 이 넷만 온다. 다른 증권사는 canceled, rejected, replaced, unknown 도 올 수 있다 (가이드)"""
     return _call("GET", "/orders/" + _q(order_no) + _query([("code", code)]))
 
 
 def cancel(order_no, code, qty=0, confirm=False):
-    """주문 취소. qty 0 = 남은 수량 전부. confirm=False 면 미리보기만"""
+    """주문 취소. qty 0 = 남은 수량 전부 (일부 수량 취소는 키움증권만). confirm=False 면 미리보기만.
+    결과에 orderNo 와 originalOrderNo 가 둘 다 오면 어느 번호로 확인할지는 결과의 message 를 따른다"""
     body = {"orderNo": str(order_no), "code": str(code), "qty": int(qty)}
     if confirm:
         body["confirm"] = True
     return _call("POST", "/orders/cancel", body)
 
 
-def modify(order_no, code, qty, price, confirm=False):
-    """주문 정정 (새 가격 price). qty 0 = 남은 수량 전부. confirm=False 면 미리보기만"""
+def modify(order_no, code, qty, price, confirm=False, confirm_high_value=False):
+    """주문 정정 (새 가격 price). 키움증권은 qty 0 = 남은 수량 전부 (수량의 뜻은 증권사마다 다름: 가이드).
+    confirm=False 면 미리보기만. confirm_high_value 는 buy() 와 같다.
+    결과에 orderNo 와 originalOrderNo 가 둘 다 오면 어느 번호로 확인할지는 결과의 message 를 따른다"""
     body = {"orderNo": str(order_no), "code": str(code), "qty": int(qty), "price": int(price)}
     if confirm:
         body["confirm"] = True
+    if confirm_high_value:
+        body["confirmHighValue"] = True
     return _call("POST", "/orders/modify", body)
 
 
@@ -460,9 +480,15 @@ def _warn_if_unknown(body, cmd=""):
         sys.stderr.write("주의: 접수 여부를 모릅니다. 다시 보내지 말고 %s 로 먼저 확인한 뒤 사용자에게 물어보세요.\n" % _check_with(cmd))
 
 
+def _not_supported(body):
+    """중계 서버가 쓴 "그 증권사에 없는 기능·값" 답 (501, 또는 400 과 allowed): 아무것도 보내지 않았다"""
+    return isinstance(body, dict) and body.get("code") == "NOT_SUPPORTED"
+
+
 # 옵션 → 쓸 수 있는 명령
 _OPTIONS = {
     "--confirm": ("buy", "sell", "cancel", "modify", "reserve-buy", "reserve-sell", "reserve-cancel"),
+    "--confirm-high-value": ("buy", "sell", "modify"),
     "--type": ("buy", "sell", "history"),
     "--wait": ("buy", "sell"),
     "--count": ("chart", "index", "investors", "market-investors", "strength", "credit", "rank", "themes", "sector", "etf", "news"),
@@ -479,13 +505,13 @@ _OPTIONS = {
 
 
 def _split_options(argv):
-    """--confirm 과 "--이름 값" 옵션을 떼어 내고 나머지 인자를 돌려준다"""
+    """--confirm, --confirm-high-value 와 "--이름 값" 옵션을 떼어 내고 나머지 인자를 돌려준다"""
     opts = {}
     rest = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a == "--confirm":
+        if a in ("--confirm", "--confirm-high-value"):
             opts[a] = True
         elif a in _OPTIONS:
             if i + 1 >= len(argv):
@@ -593,7 +619,8 @@ def _run(cmd, rest, opts):
         return available(rest[0], rest[1], price)
     if cmd in ("buy", "sell") and len(rest) in (2, 3):
         nums = _ints(rest[1:], "buy 005930 10 75000")
-        return _order(cmd, rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm, opts.get("--type"), _wait(opts))
+        return _order(cmd, rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm, opts.get("--type"), _wait(opts),
+                      opts.get("--confirm-high-value", False))
     if cmd == "orders" and not rest:
         return open_orders()
     if cmd == "fills" and not rest:
@@ -605,7 +632,7 @@ def _run(cmd, rest, opts):
         return cancel(rest[0], rest[1], qty, confirm)
     if cmd == "modify" and len(rest) == 4:
         qty, price = _ints(rest[2:], "modify 0000123 005930 0 74000")
-        return modify(rest[0], rest[1], qty, price, confirm)
+        return modify(rest[0], rest[1], qty, price, confirm, opts.get("--confirm-high-value", False))
     if cmd in ("reserve-buy", "reserve-sell") and len(rest) in (2, 3):
         nums = _ints(rest[1:], "reserve-buy 005930 10 75000")
         return _reserve(cmd[len("reserve-"):], rest[0], nums[0], nums[1] if len(nums) == 2 else None, confirm)
@@ -636,6 +663,11 @@ def main(argv):
         if e.status in (403, 503):
             # 권한·동의·정지·다른 사용자에게 등록된 키(403) 등: 서버가 준 안내를 그대로 보여 준다
             sys.stderr.write("%s\n" % e)
+        if _not_supported(e.body):
+            # 그 증권사에 없는 기능·값 (501, 또는 400): 중계 서버가 아무것도 보내지 않았다. 접수 여부를 모르는 답이 아니다
+            allowed = e.body.get("allowed")
+            sys.stderr.write("%s%s\n" % (e, " (allowed: %s)" % ", ".join(str(v) for v in allowed) if isinstance(allowed, list) and allowed else ""))
+            return 1
         # 접속 실패(0), 또는 outcome 없는 5xx (Cloudflare 오류처럼 중계 서버의 주문 답이 아닌 응답): 보낸 뒤 답만 못 받았을 수 있다
         lost = e.status == 0 or (e.status >= 500 and not (isinstance(e.body, dict) and "outcome" in e.body))
         if lost and "--confirm" in opts:

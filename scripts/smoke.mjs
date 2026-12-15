@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * VM 에서 돌리는 확인 스크립트. 키·토큰은 환경 변수로만 받고 화면에 찍지 않는다.
+ * VM 에서 돌리는 확인 스크립트 (키움증권 사용자 전용. 토스증권 사용자는 docs/deploy.md 의 "토스를 켜는 빌드" 대로 확인).
+ * 키·토큰은 환경 변수로만 받고 화면에 찍지 않는다.
  *
  *   read -rsp 'GW_TOKEN: ' GW_TOKEN; echo; export GW_TOKEN
  *   read -rsp 'KIWOOM_APP_KEY: ' KIWOOM_APP_KEY; echo; export KIWOOM_APP_KEY

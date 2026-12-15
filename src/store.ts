@@ -18,6 +18,11 @@ export type Mode = 'mock' | 'real';
 /** 사용자 한 명은 증권사 하나만 쓴다. 저장 파일에 없거나 모르는 값이면 kiwoom 으로 읽는다 */
 export type BrokerId = 'kiwoom' | 'toss';
 export const BROKER_IDS: readonly BrokerId[] = ['kiwoom', 'toss'];
+/**
+ * 증권사의 짧은 이름 (Broker.shortName 과 같은 값). 메일 제목·보내는 이 이름의 "{짧은 이름} 중계 서버" 에 쓴다:
+ * 그 증권사가 이 서버에 없거나 증권사 목록을 받지 않은 곳에서도 사용자·신청자의 증권사로 부른다
+ */
+export const BROKER_SHORT_NAMES: Readonly<Record<BrokerId, string>> = { kiwoom: '키움', toss: '토스' };
 
 function readBroker(v: unknown): BrokerId {
   return BROKER_IDS.find((id) => id === v) ?? 'kiwoom';
@@ -29,6 +34,8 @@ export type UserStatus = 'approved' | 'active' | 'suspended';
 export interface Consent {
   version: string;
   at: string;
+  /** 동의한 고지의 증권사. 새 동의마다 적는다. 없는 기록은 키움 고지에 한 동의다 */
+  broker?: BrokerId;
 }
 
 export interface User {
@@ -84,6 +91,8 @@ interface Link {
 
 export interface Meta {
   applyOpen: boolean;
+  /** 토스증권 공개 신청 스위치 (운영자만 바꾼다). 예전 파일에 없으면 닫힘 */
+  tossApplyOpen: boolean;
 }
 
 interface Data {
@@ -165,7 +174,10 @@ function migrate(parsed: Record<string, unknown>): { data: Data; changed: boolea
   }
 
   const m = isRecord(parsed.meta) ? parsed.meta : {};
-  const meta: Meta = { applyOpen: typeof m.applyOpen === 'boolean' ? m.applyOpen : false };
+  const meta: Meta = {
+    applyOpen: typeof m.applyOpen === 'boolean' ? m.applyOpen : false,
+    tossApplyOpen: typeof m.tossApplyOpen === 'boolean' ? m.tossApplyOpen : false,
+  };
   if (!isRecord(parsed.meta) || JSON.stringify(m) !== JSON.stringify(meta)) changed = true;
 
   return { data: { users, applications, links, meta }, changed };
@@ -180,7 +192,7 @@ export class Store {
     this.file = file;
     this.now = now;
     if (!existsSync(file)) {
-      this.data = { users: [], applications: [], links: [], meta: { applyOpen: false } };
+      this.data = { users: [], applications: [], links: [], meta: { applyOpen: false, tossApplyOpen: false } };
       return;
     }
     // 읽을 수 없는 파일을 빈 저장소로 덮어쓰면 사용자가 모두 사라진다. 내용은 로그에 남기지 않는다.
@@ -230,12 +242,40 @@ export class Store {
     return user;
   }
 
-  /** 메일 주소가 바뀌면 그 사용자의 링크를 모두 버린다 (이전 주소로 보낸 링크가 남의 손에서 쓰이지 않게). 저장은 한 번 */
+  /**
+   * 메일 주소가 바뀌면 그 사용자의 링크를 모두 버린다 (이전 주소로 보낸 링크가 남의 손에서 쓰이지 않게). 저장은 한 번.
+   * 증권사는 여기서 바꾸지 않는다 (switchBroker 만)
+   */
   updateUser(id: string, patch: UserPatch): User {
     const user = this.getUser(id);
     if (!user) throw new Error(`no such user: ${id}`);
+    if ('broker' in patch) throw new Error('the broker changes only through switchBroker');
     if (patch.email !== undefined && patch.email !== user.email) this.dropLinksOf({ userId: id });
     Object.assign(user, patch);
+    this.save();
+    return user;
+  }
+
+  /**
+   * 사용자의 증권사를 바꾼다 (운영자만, 증권사가 바뀌는 유일한 길). 저장은 한 번.
+   * 접속 토큰·키 묶음·고지 동의를 지우고, 아직 쓰지 않은 키 입력·동의 링크를 버린다 (예전 증권사로 보낸 링크가 새 증권사에 쓰이지 않게).
+   * 정지된 사용자는 정지 그대로, 그 밖에는 승인됨(새 키 입력 전). 권한은 allowed(새 증권사의 권한)에 있는 것만 남긴다.
+   * 같은 증권사로는 바꾸지 않는다 (throw). 주문 기록은 건드리지 않는다
+   */
+  switchBroker(id: string, broker: BrokerId, mode: Mode, allowed: readonly Permission[]): User {
+    const user = this.getUser(id);
+    if (!user) throw new Error(`no such user: ${id}`);
+    if (user.broker === broker) throw new Error('same broker');
+    user.broker = broker;
+    user.mode = mode;
+    user.permissions = user.permissions.filter((p) => allowed.includes(p));
+    user.tokenHash = null;
+    user.keyPin = null;
+    user.consent = null;
+    if (user.status !== 'suspended') user.status = 'approved';
+    this.data.links = this.data.links.filter(
+      (l) => !(l.usedAt === null && (l.kind === 'invite' || l.kind === 'reissue' || l.kind === 'consent') && sameSubject(l.subject, { userId: id })),
+    );
     this.save();
     return user;
   }

@@ -1,5 +1,5 @@
 /**
- * 환경 변수 → 설정. 키움 키는 여기 없다 (사용자가 요청마다 보냄).
+ * 환경 변수 → 설정. 증권사 키(키움 앱 키·시크릿 키, 토스 client_id·client_secret)는 여기 없다 (사용자가 요청마다 보냄).
  */
 
 import type { AccessConfig } from './access.ts';
@@ -13,6 +13,8 @@ export interface Config {
   serverIp: string;
   access: AccessConfig;
   endpoints: Endpoints;
+  /** 토스증권. enabled: TOSS_ENABLED (비우거나 1 이면 켬, 0 이면 끔). rest: TOSS_REST (끝의 / 는 뗀다) */
+  toss: { enabled: boolean; rest: string };
   /** 메일 발송 (Cloudflare Email Sending). EMAIL_ACCOUNT_ID, EMAIL_API_TOKEN, EMAIL_FROM 이 모두 있어야 켜진다 */
   email: { accountId: string; apiToken: string; from: string } | null;
   /** 운영자 연락처 (OPERATOR_CONTACT). 메일의 reply_to */
@@ -44,6 +46,21 @@ function optionalInt(env: EnvMap, name: string, fallback: number): number {
   return Number(v);
 }
 
+/** 비었거나 1: 켬, 0: 끔. 그 밖의 값은 시작하지 않는다 (실제 돈이 오가는 증권사가 오타로 켜지거나 꺼지지 않게) */
+function onOff(env: EnvMap, name: string): boolean {
+  const v = env[name]?.trim();
+  if (!v || v === '1') return true;
+  if (v === '0') return false;
+  throw new Error(`환경 변수 ${name} 는 0 또는 1 이어야 합니다 (비워 두면 1).`);
+}
+
+/** 토스증권 주소: https:// 만 (client id·시크릿·토큰이 암호화 없이 오가지 않게). 비우면 공식 주소, 끝의 / 는 뗀다 */
+function tossRest(env: EnvMap): string {
+  const v = (env.TOSS_REST?.trim() || 'https://openapi.tossinvest.com').replace(/\/+$/, '');
+  if (!v.startsWith('https://')) throw new Error('환경 변수 TOSS_REST 는 https:// 로 시작하는 주소여야 합니다 (비워 두면 https://openapi.tossinvest.com).');
+  return v;
+}
+
 export function loadConfig(env: EnvMap = process.env): Config {
   const emailAccountId = env.EMAIL_ACCOUNT_ID?.trim();
   const emailApiToken = env.EMAIL_API_TOKEN?.trim();
@@ -70,6 +87,10 @@ export function loadConfig(env: EnvMap = process.env): Config {
         rest: env.KIWOOM_MOCK_REST?.trim() || 'https://mockapi.kiwoom.com',
         ws: env.KIWOOM_MOCK_WS?.trim() || 'wss://mockapi.kiwoom.com:10000',
       },
+    },
+    toss: {
+      enabled: onOff(env, 'TOSS_ENABLED'),
+      rest: tossRest(env),
     },
     email: emailAccountId && emailApiToken && emailFrom ? { accountId: emailAccountId, apiToken: emailApiToken, from: emailFrom } : null,
     operatorContact: env.OPERATOR_CONTACT?.trim() || null,

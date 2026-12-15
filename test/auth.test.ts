@@ -98,6 +98,18 @@ test('a key with an empty part answers 400 before the user lookup', () => {
   assert.equal(status(() => authenticate(store, brokers, h)), 400);
 });
 
+test('a malformed key before the user is known answers 400 with a sentence that names no broker', () => {
+  const { store, brokers, token } = setup();
+  const neutral = 'Authorization 값은 "Bearer 통합키" 한 값이어야 합니다. 초대 화면에서 만든 통합 키를 그대로 넣으세요.';
+  for (const v of [token, `${token}.`, `${token}..SECRET-1`, 'kgw_wrong..SECRET-1', '.APPKEY-1.SECRET-1']) {
+    assert.throws(
+      () => authenticate(store, brokers, new Headers({ authorization: `Bearer ${v}` })),
+      (e) => e instanceof AuthError && e.status === 400 && e.message === neutral,
+      v.replace(token, '<token>'),
+    );
+  }
+});
+
 test('a key with four parts and an unknown token answers 401', () => {
   const { store, brokers } = setup();
   const h = new Headers({ authorization: 'Bearer kgw_wrong.APPKEY-1.SECRET-1.EXTRA' });

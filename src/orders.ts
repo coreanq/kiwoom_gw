@@ -92,9 +92,18 @@ function fieldsOf(copy: unknown): Record<string, unknown> {
 
 // 아래 칸은 증권사 값의 JSON 사본을 만든 뒤에 뺀다 (먼저 빼면 남은 toJSON 이 뺀 칸을 되살리거나 답 전체를 바꾼다)
 /** 미리보기 답에서 증권사 칸이 쓰지 못하는 칸 (보낸 결과처럼 보이게 하지 못한다. 미리보기에는 주문번호가 없다) */
-const PREVIEW_OWN = ['preview', 'order', 'ok', 'outcome', 'error', 'fill', 'orderNo', 'notice'] as const;
+const PREVIEW_OWN = ['preview', 'order', 'ok', 'outcome', 'error', 'fill', 'orderNo', 'notice', 'broker', 'brokerName'] as const;
 /** 접수 답에서 증권사 회신(Sent.reply)이 쓰지 못하는 칸 */
-const REPLY_OWN = ['ok', 'outcome', 'message', 'order', 'preview', 'error', 'fill', 'notice'] as const;
+const REPLY_OWN = ['ok', 'outcome', 'message', 'order', 'preview', 'error', 'fill', 'notice', 'broker', 'brokerName'] as const;
+
+/** 주문 미리보기·결과(접수·거절·알 수 없음)의 맨 끝 두 칸. 공통 코드가 port 에서 정한다 (증권사 칸은 덮어쓰지 못한다) */
+const brokerOf = (port: Broker<any>) => ({ broker: port.id, brokerName: port.name });
+
+const PREVIEW_MSG = '아직 주문하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.';
+
+/** 모의투자가 없는 증권사(모드에 mock 이 없음)는 매수·매도 미리보기에 모든 주문이 실제 주문이라고 덧붙인다. 모의투자가 있는 증권사의 글은 그대로 */
+const previewMessage = (port: Broker<any>) =>
+  (port.modes.includes('mock') ? PREVIEW_MSG : `${PREVIEW_MSG} ${port.shortName}에는 모의투자가 없어 모든 주문이 실제 주문입니다.`);
 
 const RECEIPT_UNREADABLE_MSG = '접수됐지만 증권사 응답을 읽지 못해 번호를 알 수 없습니다. 다시 보내지 말고 내역에서 먼저 확인하세요.';
 
@@ -157,11 +166,18 @@ export async function sendOnce<T, S>(
 }
 
 /**
+ * 보내기 직전에 부르는 확인 (라우트가 준다): 이 요청의 사용자가 그 사이 정지되거나 증권사·접속 토큰이 바뀌었으면
+ * 새 요청이 받을 답(AuthError)으로 던진다. 던지면 아무것도 보내지 않고 기록도 하지 않는다. 바뀌지 않았으면 아무것도 하지 않는다
+ */
+export type UnchangedCheck = () => void;
+
+/**
  * 매수·매도. 라우트가 opOf 로 port 에 beginOrder 가 있는지 먼저 봤다.
  * arrivedAt: 이 요청이 서버에 도착한 시각 (Date.now 기준). 체결 기다림은 여기서부터 잰다 (묶기가 걸린 시간만큼 짧아진다)
+ * unchanged: 증권사 준비(beginOrder)를 기다린 뒤, 보내기 직전에 부른다 (같은 주문 표에는 기다리기 전에 이미 적혀 있다)
  */
 export async function placeOrder<C>(
-  port: Broker<C>, ctx: OpCtx<C>, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools, arrivedAt = Date.now(),
+  port: Broker<C>, ctx: OpCtx<C>, side: 'buy' | 'sell', order: OrderInput, tools: OrderTools, unchanged: UnchangedCheck, arrivedAt = Date.now(),
 ) {
   const summary = { side, code: order.code, qty: order.qty, type: order.type, price: order.price, mode: ctx.user.mode };
   if (!order.confirm) {
@@ -171,7 +187,8 @@ export async function placeOrder<C>(
         preview: true,
         order: summary,
         typeName: ORDER_TYPE_INFO[order.type].name,
-        message: '아직 주문하지 않았습니다. 사용자에게 이 내용을 확인받은 뒤, 같은 내용에 "confirm": true 를 붙여 다시 보내면 접수됩니다.',
+        message: previewMessage(port),
+        ...brokerOf(port),
       },
     };
   }
@@ -198,13 +215,15 @@ export async function placeOrder<C>(
   // 증권사 쪽 준비(실시간 체결 등록 등)는 보내기 전에
   const session = await port.ops.beginOrder!(ctx, side, order);
   try {
+    // 기다린 뒤: 그 사이 사용자가 정지되거나 증권사·접속 토큰이 바뀌었으면 보내지 않고 던진다 (세션은 아래 finally 가 닫는다)
+    unchanged();
     // 여기서 한 번만 보낸다 (세션의 메서드로). 아래 어느 길로도 다시 보내지 않는다
     const sent = await sendOnce(
       () => session.send(),
       (r) => ({ log: { orderNo: r.orderNo }, reply: { orderNo: r.orderNo }, message: r.message }),
       checked.base, checked.summary, tools.log, checked.unknownMessage,
     );
-    if (sent.status !== 200) return sent;
+    if (sent.status !== 200) return { status: sent.status, body: { ...sent.body, ...brokerOf(port) } };
     // 접수 기록을 남긴 뒤에 확인한다. 확인이 던지거나 JSON 으로 답할 수 없는 값을 줘도 주문은 접수됐으니 답은 그대로 접수
     let fill: unknown;
     try {
@@ -213,7 +232,7 @@ export async function placeOrder<C>(
     } catch (e) {
       fill = { status: 'unknown', error: errorText(e) };
     }
-    return { status: sent.status, body: { ...sent.body, fill } };
+    return { status: sent.status, body: { ...sent.body, fill, ...brokerOf(port) } };
   } finally {
     // 닫기가 던져도, 거절되는 promise 를 돌려줘도(async close) 답은 바꾸지 않고 처리되지 않은 거절로 남기지 않는다
     try {
@@ -250,11 +269,13 @@ export interface PreparedOrder<S extends object = object, R extends object = obj
  * 취소·정정·예약·예약 취소. 라우트가 opOf 로 기능을 꺼내 증권사가 PreparedOrder 를 만들었다 (본문 오류는 그때 400).
  * confirm: 라우트가 요청 본문에서 직접 읽은 값 (증권사가 정하지 않는다).
  * confirm 이 정확히 true 가 아니면 미리보기. 기록·답에 쓸 값을 쓸 수 없으면 500 (보내지 않는다), 같은 주문이면 409,
- * 아니면 기록하며 send 를 한 번만 부른다
+ * 아니면 기록하며 send 를 한 번만 부른다. unchanged: 같은 주문 확인 바로 앞에서 부른다 (라우트가 증권사 기능을 기다리는 사이 바뀐 사용자를 막는다)
  */
-export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: PreparedOrder, confirm: boolean, tools: OrderTools):
+export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: PreparedOrder, confirm: boolean, tools: OrderTools, unchanged: UnchangedCheck):
   Promise<{ status: 200 | 409 | 422 | 500; body: Record<string, unknown> }> {
-  if (confirm !== true) return { status: 200, body: { preview: true, order: p.summary, ...without(fieldsOf(jsonCopy(await p.preview())), PREVIEW_OWN) } };
+  if (confirm !== true) {
+    return { status: 200, body: { preview: true, order: p.summary, ...without(fieldsOf(jsonCopy(await p.preview())), PREVIEW_OWN), ...brokerOf(port) } };
+  }
   // 증권사가 정하는 기록 칸만 이 순서로 옮긴다 (사용자·증권사·결과 칸은 덮어쓰지 못한다)
   const { side, code, qty, type, price, originalOrderNo, registeredDate } = p.log;
   const base: LogBase = {
@@ -273,10 +294,14 @@ export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: Prepared
     ...(registeredDate === undefined ? {} : { registeredDate }),
   };
   const checked = beforeSend({ base, summary: p.summary, unknownMessage: p.unknownMessage });
+  // 그 사이 사용자가 정지되거나 증권사·접속 토큰이 바뀌었으면 보내지 않고 던진다.
+  // 같은 주문 확인보다 먼저: 막힌 주문은 같은 주문 표에 남지 않고, 바뀐 사용자는 409 가 아니라 새 요청의 답을 받는다
+  unchanged();
   const duplicate = p.duplicate;
   if (duplicate && isDuplicate(tools, [port.id, ctx.user.id, duplicate.key].join('|'))) {
     return { status: 409, body: { ok: false, error: duplicate.message, order: checked.summary } };
   }
   // 여기서 한 번만 보낸다 (PreparedOrder 의 메서드로). 거절·알 수 없음이어도 다시 보내지 않는다
-  return sendOnce(() => p.send(), (r) => r, checked.base, checked.summary, tools.log, checked.unknownMessage);
+  const sent = await sendOnce(() => p.send(), (r) => r, checked.base, checked.summary, tools.log, checked.unknownMessage);
+  return { status: sent.status, body: { ...sent.body, ...brokerOf(port) } };
 }

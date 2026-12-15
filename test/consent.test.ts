@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { Store, type User } from '../src/store.ts';
+import type { Broker } from '../src/brokers/types.ts';
+import { KIWOOM_NOTICE } from '../src/brokers/kiwoom/onboarding.ts';
 import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
@@ -142,10 +144,12 @@ test('a suspended user or a key pinned to someone else beats the consent answer'
 });
 
 test('addNotice only rewrites JSON objects: text, arrays, empty and broken bodies pass through untouched', async () => {
-  const user = { id: 'u', consent: OLD } as User;
-  const app = new Hono<{ Variables: { user: User } }>();
+  const user = { id: 'u', broker: 'kiwoom', consent: OLD } as User;
+  // addNotice 는 사용자의 증권사(c.get('broker'))의 고지와 비교한다: 키움 고지를 그대로 준다
+  const broker = { id: 'kiwoom', notice: KIWOOM_NOTICE } as Broker;
+  const app = new Hono<{ Variables: { user: User; broker: Broker } }>();
   app.use('*', addNotice());
-  app.use('*', async (c, next) => { c.set('user', user); await next(); });
+  app.use('*', async (c, next) => { c.set('user', user); c.set('broker', broker); await next(); });
   app.get('/object', (c) => c.json({ a: 1 }, 201));
   app.get('/array', (c) => c.json([1, 2]));
   app.get('/text', (c) => c.text('{"a":1}'));
@@ -178,4 +182,16 @@ test('the notice and the privacy page say the app key fingerprint (SHA-256) is s
   assert.match(collected, /키움 앱 키의 지문\(SHA-256 해시/);
   assert.equal(NOTICE_VERSION, '2026-12-13');
   assert.equal(NOTICE_CHANGED_AT, Date.parse('2026-12-13T00:00:00+09:00'));
+});
+
+test('the privacy page names the Toss fingerprint too (client_id, SHA-256), as a case that holds on a Kiwoom-only server', async () => {
+  const { PRIVACY_ITEMS } = await import('../src/notice.ts');
+  const collected = PRIVACY_ITEMS.find((p) => p.title === '수집하는 정보')?.text ?? '';
+  assert.match(collected, /키움 앱 키의 지문\(SHA-256 해시, 키 원문과 시크릿 키는 저장하지 않음\) 또는 토스증권을 쓰는 경우 client_id 의 지문\(SHA-256 해시, client_id 원문과 client_secret 은 저장하지 않음\)/);
+});
+
+test('the privacy page lists the chosen broker among the collected items, next to the wished mode and features (stored per user and per application)', async () => {
+  const { PRIVACY_ITEMS } = await import('../src/notice.ts');
+  const collected = PRIVACY_ITEMS.find((p) => p.title === '수집하는 정보')?.text ?? '';
+  assert.match(collected, /^메일 주소, 이름, 증권사, 희망 모드·기능, 신청 사유/);
 });

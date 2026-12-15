@@ -1,5 +1,5 @@
 // pm2 설정 예시. 복사해서 값만 바꾸세요: cp deploy/ecosystem.config.cjs.example deploy/ecosystem.config.cjs
-// 키움 키는 여기에 넣지 않습니다 (사용자가 요청마다 보냄).
+// 증권사 키(키움 앱 키·시크릿 키, 토스증권 client_id·client_secret)는 여기에 넣지 않습니다 (사용자가 요청마다 보냄).
 const path = require('node:path');
 
 module.exports = {
@@ -16,6 +16,8 @@ module.exports = {
         ACCESS_TEAM_DOMAIN: '<팀이름>.cloudflareaccess.com',
         ACCESS_AUD: '<Access 앱의 Application Audience (AUD) 태그>',
         ADMIN_EMAILS: '<관리자 이메일, 여러 개면 쉼표>',
+        TOSS_ENABLED: '', // 토스증권 연결: 비우거나 1 이면 켜고 0 이면 끔 (그 밖의 값이면 서버가 시작하지 않음). docs/deploy.md 의 "토스를 켜는 빌드" 참고
+        TOSS_REST: '', // 토스증권 Open API 주소. 비우면 https://openapi.tossinvest.com
         // 아래는 공개 신청(/apply)용. 비밀값은 이 파일(VM)에만 넣고 저장소·채팅에는 적지 않습니다. 순서는 docs/deploy.md 참고.
         EMAIL_ACCOUNT_ID: '', // Cloudflare 계정 ID (Email Sending)
         EMAIL_API_TOKEN: '', // Email Sending 권한만 준 Cloudflare API 토큰

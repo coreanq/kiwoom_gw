@@ -304,7 +304,7 @@ test('invite for a user with no consent on record needs every consent item and c
   assert.ok(combined?.endsWith('.KEY-A.SECRET-KEY-A'));
   const now = s.store.getUser(user.id)!;
   assert.equal(now.status, 'active');
-  assert.deepEqual(now.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+  assert.deepEqual(now.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString(), broker: 'kiwoom' });
   assert.equal(s.fake.tokenCalls().length, 1, 'the key is proven here (the refused forms never reached Kiwoom)');
   assert.equal(now.keyPin, null, 'not bound here: binding does that on first use');
 });
@@ -428,7 +428,7 @@ test('an admin-created user without email: the invite records consent and the co
   const r = await s.post(`/l/${raw}`, keysForm('KEY-OP'));
   assert.equal(r.status, 200);
   const combined = COMBINED.exec(await r.text())![0];
-  assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+  assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString(), broker: 'kiwoom' });
   const me = await s.app.request('/api/me', { headers: { authorization: `Bearer ${combined}` } });
   assert.equal(me.status, 200);
   assert.equal(((await me.json()) as { name: string }).name, '운영자');
@@ -603,7 +603,7 @@ test('consent link records the version without touching the token', async () => 
   assert.equal(r.status, 200);
   assert.match(await r.text(), /동의를 기록했습니다/);
   const now = s.store.getUser(user.id)!;
-  assert.deepEqual(now.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+  assert.deepEqual(now.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString(), broker: 'kiwoom' });
   assert.equal(now.tokenHash, tokenHash);
   assert.equal(s.store.findUserByToken(token)?.id, user.id);
 });
@@ -780,7 +780,7 @@ test('a consent for an older notice version is asked again on the key page', asy
   s.clock.t += MIN;
   const r = await s.post(`/l/${raw}`, keysForm('KEY-A'));
   assert.equal(r.status, 200);
-  assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString() });
+  assert.deepEqual(s.store.getUser(user.id)?.consent, { version: NOTICE_VERSION, at: new Date(T0 + MIN).toISOString(), broker: 'kiwoom' });
 });
 
 test('the combined key page copies the key on a click and says so: one inline script, allowed by its sha256 hash only', async () => {

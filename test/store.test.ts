@@ -364,9 +364,82 @@ test('changing a user\'s email drops the links mailed to the old address; the sa
 test('meta defaults closed and can be patched', () => {
   const file = tempFile();
   const s = new Store(file);
-  assert.deepEqual(s.meta(), { applyOpen: false });
+  assert.deepEqual(s.meta(), { applyOpen: false, tossApplyOpen: false });
   s.setMeta({ applyOpen: true });
-  assert.deepEqual(new Store(file).meta(), { applyOpen: true });
+  assert.deepEqual(new Store(file).meta(), { applyOpen: true, tossApplyOpen: false });
+});
+
+test('the Toss apply switch: an old-build file without it reads closed, a value that is not true or false reads closed, and it survives a reload', () => {
+  const file = tempFile();
+  writeFileSync(file, JSON.stringify({ users: [], applications: [], links: [], invites: [], meta: { applyOpen: true } }));
+  const s = new Store(file);
+  assert.deepEqual(s.meta(), { applyOpen: true, tossApplyOpen: false });
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).meta.tossApplyOpen, false, 'the default is written back once');
+  s.setMeta({ tossApplyOpen: true });
+  assert.deepEqual(new Store(file).meta(), { applyOpen: true, tossApplyOpen: true });
+
+  writeFileSync(file, JSON.stringify({ users: [], applications: [], links: [], invites: [], meta: { applyOpen: false, tossApplyOpen: 'yes' } }));
+  assert.equal(new Store(file).meta().tossApplyOpen, false);
+});
+
+test('switchBroker: the new broker and mode; token, key pin, consent and the pending key and consent links are gone; stop links stay; only the given permissions stay', () => {
+  const file = tempFile();
+  const s = new Store(file);
+  const u = s.createUser({ name: 'a', mode: 'mock', permissions: ['info', 'balance', 'buy', 'condition'] });
+  const token = s.issueToken(u.id);
+  s.updateUser(u.id, { keyPin: 'fp', consent: { version: 'v', at: '2026-12-11T00:00:00.000Z', broker: 'kiwoom' }, email: 'a@example.com' });
+  const invite = s.createLink('invite', { userId: u.id }, DAY);
+  const reissue = s.createLink('reissue', { userId: u.id }, DAY);
+  const consent = s.createLink('consent', { userId: u.id }, DAY);
+  const stop = s.createLink('stop', { userId: u.id }, DAY);
+  const other = s.createUser({ name: 'b', mode: 'mock', permissions: [] });
+  const otherInvite = s.createLink('invite', { userId: other.id }, DAY);
+
+  const switched = s.switchBroker(u.id, 'toss', 'real', ['info', 'balance', 'buy', 'sell']);
+  assert.equal(switched.broker, 'toss');
+  assert.equal(switched.mode, 'real');
+  assert.deepEqual(switched.permissions, ['info', 'balance', 'buy'], 'condition is not in the given list');
+  assert.equal(switched.status, 'approved', 'an active user waits for the new key');
+  assert.equal(switched.tokenHash, null);
+  assert.equal(switched.keyPin, null);
+  assert.equal(switched.consent, null);
+  assert.equal(switched.email, 'a@example.com', 'the address stays');
+  assert.equal(s.findUserByToken(token), undefined, 'the old token finds nobody');
+  for (const raw of [invite, reissue, consent]) assert.equal(s.peekLink(raw), null);
+  assert.ok(s.peekLink(stop), 'the stop link stays');
+  assert.ok(s.peekLink(otherInvite), 'other users keep their links');
+
+  const reloaded = new Store(file).getUser(u.id)!;
+  assert.deepEqual(
+    [reloaded.broker, reloaded.mode, reloaded.status, reloaded.tokenHash, reloaded.keyPin, reloaded.consent],
+    ['toss', 'real', 'approved', null, null, null],
+    'saved',
+  );
+});
+
+test('switchBroker keeps a suspended user suspended, refuses the same broker and an unknown user, and changes nothing when it refuses', () => {
+  const file = tempFile();
+  const s = new Store(file);
+  const u = s.createUser({ name: 'a', mode: 'mock', permissions: ['info'] });
+  s.issueToken(u.id);
+  s.updateUser(u.id, { status: 'suspended', keyPin: 'fp' });
+  const before = readFileSync(file, 'utf8');
+  assert.throws(() => s.switchBroker(u.id, 'kiwoom', 'real', ['info']), /same broker/);
+  assert.throws(() => s.switchBroker('nope', 'toss', 'real', ['info']), /no such user/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  assert.equal(s.getUser(u.id)!.mode, 'mock');
+
+  const switched = s.switchBroker(u.id, 'toss', 'real', ['info']);
+  assert.equal(switched.status, 'suspended');
+  assert.equal(switched.tokenHash, null);
+});
+
+test('updateUser never changes the broker: switchBroker is the only way', () => {
+  const s = new Store(tempFile());
+  const u = s.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  assert.throws(() => s.updateUser(u.id, { name: 'b', broker: 'toss' } as Parameters<Store['updateUser']>[1]), /switchBroker/);
+  assert.equal(s.getUser(u.id)!.broker, 'kiwoom');
+  assert.equal(s.getUser(u.id)!.name, 'a');
 });
 
 test('purge removes unconfirmed after 24h and pending after 30 days and returns the auto-rejected', () => {

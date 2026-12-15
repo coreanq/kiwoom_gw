@@ -16,6 +16,7 @@ import type { PreparedOrder, Sent } from '../../orders.ts';
 import type { User } from '../../store.ts';
 import type { TrGate } from '../../tr-gate.ts';
 import type { OrderSession } from '../ops.ts';
+import { matchStocks } from '../search.ts';
 
 export interface Ctx {
   client: KiwoomClient;
@@ -169,7 +170,6 @@ const LIST_TTL_MS = 12 * 3600_000;
 const PARTIAL_LIST_TTL_MS = 10 * 60_000;
 /** 시장 하나의 목록이 여러 쪽으로 올 수 있어 잔고보다 넉넉히 */
 const LIST_MAX_PAGES = 20;
-const SEARCH_LIMIT = 20;
 
 export interface ListedStock {
   code: string;
@@ -208,13 +208,9 @@ export class StockList {
   }
 }
 
-/** 이름 일부(대소문자 무시) 또는 종목코드가 같은 것. 코드나 이름이 똑같은 것을 앞에 */
+/** 이름 일부(대소문자 무시) 또는 종목코드가 같은 것. 코드나 이름이 똑같은 것을 앞에 (규칙은 src/brokers/search.ts) */
 export async function searchStocks(ctx: Ctx, list: StockList, q: string) {
-  const lower = q.toLowerCase();
-  const exact = (s: ListedStock) => s.code === q.toUpperCase() || s.name.toLowerCase() === lower;
-  const hits = (await list.items(ctx)).filter((s) => exact(s) || s.name.toLowerCase().includes(lower));
-  hits.sort((a, b) => Number(exact(b)) - Number(exact(a)));
-  return { query: q, items: hits.slice(0, SEARCH_LIMIT), truncated: hits.length > SEARCH_LIMIT };
+  return matchStocks(await list.items(ctx), q);
 }
 
 // ── 차트 ─────────────────────────────────────────────

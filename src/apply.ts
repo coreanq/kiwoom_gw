@@ -12,15 +12,18 @@ import { bodyLimit } from 'hono/body-limit';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { deliver, planFor, sameTarget, targetOf } from './link-mail.ts';
 import type { Mailer } from './mailer.ts';
-import { NOTICE_ITEMS, NOTICE_VERSION } from './notice.ts';
+import type { Brokers } from './brokers/types.ts';
 import {
-  applyFormPage, privacyPage, publicMessagePage, recoverFormPage, sentPage, type ApplyValues, type RecoverPurpose,
+  applyFormPage, privacyPage, publicMessagePage, recoverFormPage, sentPage, type ApplyBroker, type ApplyValues, type RecoverPurpose,
 } from './public-pages.ts';
+import { defaultMode } from './pages.ts';
 import { clientIpKey, DailyCounter, PUBLIC_BODY_LIMIT, sameOrigin, type HasMailDomain, type VerifyTurnstile } from './public-guard.ts';
-import { PERMISSIONS, type ApplicationInput, type Store } from './store.ts';
+import { BROKER_IDS, type ApplicationInput, type Store } from './store.ts';
 
 export interface PublicDeps {
   store: Store;
+  /** 메일의 키 문장은 받는 사용자의 증권사 것 */
+  brokers: Brokers;
   publicOrigin: string;
   now: () => number;
   mailer?: Mailer;
@@ -54,6 +57,26 @@ export function applyBlockers(d: OpenDeps): string[] {
 /** 신청 열림: 운영자 스위치 + 메일 발송 + Turnstile + 문의처 */
 export function applyOpen(d: OpenDeps): boolean {
   return applyBlockers(d).length === 0;
+}
+
+/** 토스 신청을 받지 않는 이유 (관리 화면용). 비어 있으면 받는 중: 신청이 열림 + 토스가 이 서버에 있음 + 토스 신청 스위치 (기본 꺼짐) */
+export function tossApplyBlockers(d: OpenDeps & Pick<PublicDeps, 'brokers'>): string[] {
+  const reasons: string[] = [];
+  if (applyBlockers(d).length > 0) reasons.push('신청 받기가 닫혀 있음');
+  if (!d.brokers.toss) reasons.push('토스증권 연결 없음');
+  if (!d.store.meta().tossApplyOpen) reasons.push('토스 신청 스위치 꺼짐');
+  return reasons;
+}
+
+/**
+ * 신청서에서 고를 수 있는 증권사 (GET, POST, 마지막 await 뒤에 같은 판단): 키움, 그리고 토스 신청이 열렸으면 토스.
+ * 첫째(키움)가 기본: 증권사 칸이 없는 신청서(토스가 닫혀 있을 때의 예전 신청서)는 키움으로 받는다
+ */
+function offeredBrokers(d: PublicDeps): ApplyBroker[] {
+  const offered: ApplyBroker[] = [];
+  if (d.brokers.kiwoom) offered.push(d.brokers.kiwoom);
+  if (d.brokers.toss && tossApplyBlockers(d).length === 0) offered.push(d.brokers.toss);
+  return offered;
 }
 
 /** /recover 는 신청 스위치와 상관없다 (신청을 닫아도 기존 사용자는 재발급·중단 메일을 받아야 한다) */
@@ -118,31 +141,44 @@ export function parseEmail(typed: string): string | null {
   return e.length <= EMAIL_MAX && EMAIL.test(e) ? e : null;
 }
 
-function readApply(form: FormBody): { values: ApplyValues; modeOk: boolean } {
+/**
+ * 신청서의 증권사 칸 → 고른 증권사. 칸이 없거나 비었으면 키움. 지금 고를 수 없는 증권사(토스 신청이 닫힘, 이 서버에 없음)면 'closed',
+ * 모르는 값이면 null
+ */
+function pickBroker(d: PublicDeps, form: FormBody): ApplyBroker | 'closed' | null {
+  const raw = one(form.broker);
+  const id = raw === '' ? 'kiwoom' : BROKER_IDS.find((b) => b === raw);
+  if (!id) return null;
+  return offeredBrokers(d).find((b) => b.id === id) ?? 'closed';
+}
+
+/** broker: 고른 증권사. 모드·권한·고지는 그 증권사 것만 읽는다 (그 증권사에 없는 권한은 버린다) */
+function readApply(form: FormBody, broker: ApplyBroker): { values: ApplyValues; modeOk: boolean } {
   const mode = one(form.mode);
   const picked = new Set(all(form.perm));
+  const offered = broker.modes.find((m) => m === mode);
   return {
-    modeOk: mode === 'mock' || mode === 'real',
+    modeOk: offered !== undefined,
     values: {
       email: typedEmail(form),
       name: clean(form.name),
-      mode: mode === 'real' ? 'real' : 'mock',
-      permissions: PERMISSIONS.filter((p) => picked.has(p)),
+      mode: offered ?? defaultMode(broker),
+      permissions: broker.permissions.filter((p) => picked.has(p)),
       reason: clean(form.reason),
-      notices: NOTICE_ITEMS.filter((n) => one(form[`notice_${n.id}`]) !== '').map((n) => n.id),
+      notices: broker.notice.items.filter((n) => one(form[`notice_${n.id}`]) !== '').map((n) => n.id),
       privacy: one(form.privacy) !== '',
       age: one(form.age) !== '',
     },
   };
 }
 
-function applyError(v: ApplyValues, modeOk: boolean): string | null {
+function applyError(v: ApplyValues, modeOk: boolean, broker: ApplyBroker): string | null {
   if (!parseEmail(v.email)) return '메일 주소를 확인하세요.';
   if (length(v.name) < 1 || length(v.name) > 30) return '이름은 1~30자로 넣으세요.';
   if (!modeOk) return '희망 모드를 고르세요.';
   if (v.permissions.length === 0) return '쓰려는 기능을 하나 이상 고르세요.';
   if (length(v.reason) < 1 || length(v.reason) > 200) return '신청 사유는 1~200자로 넣으세요.';
-  if (v.notices.length !== NOTICE_ITEMS.length) return '책임 고지의 모든 항목을 확인해야 신청할 수 있습니다.';
+  if (v.notices.length !== broker.notice.items.length) return '책임 고지의 모든 항목을 확인해야 신청할 수 있습니다.';
   if (!v.privacy) return '개인정보 수집·이용에 동의해야 신청할 수 있습니다.';
   if (!v.age) return '만 19세 이상만 신청할 수 있습니다.';
   return null;
@@ -167,6 +203,8 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
 
   const message = (c: Context, status: ContentfulStatusCode, title: string, text: string) => page(c, publicMessagePage(title, text), status);
   const applyClosed = (c: Context, status: ContentfulStatusCode) => message(c, status, '사용 신청', '지금은 신청을 받지 않습니다.');
+  /** 고른 증권사의 신청을 지금 받지 않는다 (토스 신청이 닫혔거나 토스가 이 서버에 없다). 주소를 보기 전에 답한다 */
+  const brokerClosed = (c: Context) => message(c, 503, '사용 신청', '지금은 고른 증권사의 신청을 받지 않습니다.');
   const recoverClosed = (c: Context, status: ContentfulStatusCode) =>
     message(c, status, '링크 다시 받기', '지금은 메일을 보낼 수 없습니다. 잠시 뒤 다시 시도하세요.');
   const tooMany = (c: Context) => message(c, 429, '요청이 너무 많습니다', '오늘은 이 접속에서 더 보낼 수 없습니다. 내일 다시 시도하세요.');
@@ -188,18 +226,34 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
     return null;
   };
 
-  r.get('/apply', (c) => (applyOpen(d) ? page(c, applyFormPage(siteKey), 200, { turnstile: true }) : applyClosed(c, 200)));
+  /** 증권사를 고를 수 있으면(둘 이상) 그 목록, 아니면 null (키움만 받을 때는 예전 신청서 그대로) */
+  const choiceOf = (offered: ApplyBroker[]) => (offered.length > 1 ? offered : null);
+
+  // ?broker= 로 고른 증권사의 신청서. 고를 수 없는 값이면 첫째(키움) 신청서
+  r.get('/apply', (c) => {
+    const offered = offeredBrokers(d);
+    if (!applyOpen(d) || offered.length === 0) return applyClosed(c, 200);
+    const broker = offered.find((b) => b.id === c.req.query('broker')) ?? offered[0];
+    return page(c, applyFormPage(siteKey, broker, choiceOf(offered)), 200, { turnstile: true });
+  });
   r.get('/apply/sent', (c) => page(c, sentPage()));
-  r.get('/recover', (c) => (recoverOpen(d) ? page(c, recoverFormPage(siteKey), 200, { turnstile: true }) : recoverClosed(c, 200)));
-  r.get('/privacy', (c) => page(c, privacyPage(d.operatorContact ?? null)));
+  r.get('/recover', (c) => (recoverOpen(d) ? page(c, recoverFormPage(siteKey, d.brokers), 200, { turnstile: true }) : recoverClosed(c, 200)));
+  r.get('/privacy', (c) => page(c, privacyPage(d.operatorContact ?? null, d.brokers)));
 
   r.post('/apply', limit, sameSite, knownIp, ipVars, async (c) => {
     const { mailer, verifyTurnstile } = d;
     if (!mailer || !verifyTurnstile || !applyOpen(d)) return applyClosed(c, 503);
     const form: FormBody = await c.req.parseBody({ all: true }).catch(() => ({}));
-    const { values, modeOk } = readApply(form);
-    const reshow = (error: string) => page(c, applyFormPage(siteKey, fitEmail(values), error), 400, { turnstile: true });
-    const invalid = applyError(values, modeOk);
+    // 증권사부터: 고를 수 없는 증권사면 주소를 보기 전에 거절한다 (아무것도 저장하지 않는다)
+    const offered = offeredBrokers(d);
+    if (offered.length === 0) return applyClosed(c, 503);
+    const picked = pickBroker(d, form);
+    if (picked === 'closed') return brokerClosed(c);
+    const broker = picked ?? offered[0];
+    const { values, modeOk } = readApply(form, broker);
+    const reshow = (error: string) => page(c, applyFormPage(siteKey, broker, choiceOf(offered), fitEmail(values), error), 400, { turnstile: true });
+    if (picked === null) return reshow('신청할 증권사를 고르세요.');
+    const invalid = applyError(values, modeOk, broker);
     if (invalid) return reshow(invalid);
     const email = parseEmail(values.email)!;
     const problem = await humanAndDomain(verifyTurnstile, form, c.get('rawIp'), email);
@@ -207,14 +261,15 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
 
     // ── 마지막 await 뒤: 주소를 보기 전에 다시 거절하고, 여기서 센다 ──
     if (!applyOpen(d)) return applyClosed(c, 503);
+    if (!offeredBrokers(d).some((b) => b.id === broker.id)) return brokerClosed(c);
     if (pendingFull(d.store)) {
       return message(c, 503, '사용 신청', '확인을 기다리는 신청이 많아 지금은 새 신청을 받지 않습니다. 나중에 다시 신청하세요.');
     }
     if (!perIp.hit(`apply|${c.get('ipKey')}`, APPLY_PER_IP)) return tooMany(c);
 
     const input: ApplicationInput = {
-      email, name: values.name, mode: values.mode, permissions: values.permissions, reason: values.reason,
-      consent: { version: NOTICE_VERSION, at: new Date(d.now()).toISOString() },
+      email, name: values.name, mode: values.mode, broker: broker.id, permissions: values.permissions, reason: values.reason,
+      consent: { version: broker.notice.version, at: new Date(d.now()).toISOString(), broker: broker.id },
     };
     const target = targetOf(d.store, email);
     const plan = planFor(d, target, 'reissue', input);
@@ -228,7 +283,7 @@ export function publicRoutes(d: PublicDeps, page: PageFn): Hono<PublicEnv> {
     if (!mailer || !verifyTurnstile || !recoverOpen(d)) return recoverClosed(c, 503);
     const form: FormBody = await c.req.parseBody({ all: true }).catch(() => ({}));
     const values = { email: typedEmail(form), purpose: (one(form.purpose) === 'stop' ? 'stop' : 'reissue') as RecoverPurpose };
-    const reshow = (error: string) => page(c, recoverFormPage(siteKey, fitEmail(values), error), 400, { turnstile: true });
+    const reshow = (error: string) => page(c, recoverFormPage(siteKey, d.brokers, fitEmail(values), error), 400, { turnstile: true });
     const email = parseEmail(values.email);
     if (!email) return reshow('메일 주소를 확인하세요.');
     const problem = await humanAndDomain(verifyTurnstile, form, c.get('rawIp'), email);

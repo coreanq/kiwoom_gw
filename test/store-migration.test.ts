@@ -59,7 +59,7 @@ test('loads the 2026-12-10 users.json shape', () => {
   assert.equal(s.peekInvite('used-code'), null);
   assert.equal(s.findUserByToken('kgw_token_one')?.id, 'u-pinned');
   assert.equal(s.findUserByToken('kgw_token_two')?.id, 'u-free');
-  assert.deepEqual(s.meta(), { applyOpen: false });
+  assert.deepEqual(s.meta(), { applyOpen: false, tossApplyOpen: false });
   assert.deepEqual(s.listApplications(), []);
 });
 
@@ -111,12 +111,12 @@ test('a file from the undeployed public-apply build loads: removed fields are dr
   assert.deepEqual(u.consent, consent);
   assert.deepEqual(Object.keys(u).sort(), USER_KEYS);
   assert.equal(s.findUserByToken('kgw_token_one'), undefined);
-  assert.deepEqual(s.meta(), { applyOpen: true });
+  assert.deepEqual(s.meta(), { applyOpen: true, tossApplyOpen: false });
 
   const onDisk = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(Object.keys(onDisk.users[0]).sort(), USER_KEYS, 'saved without the removed fields');
   assert.equal(onDisk.users[0].status, 'suspended');
-  assert.deepEqual(onDisk.meta, { applyOpen: true });
+  assert.deepEqual(onDisk.meta, { applyOpen: true, tossApplyOpen: false });
   new Store(file, () => NOW);
   assert.equal(readFileSync(file, 'utf8'), JSON.stringify(onDisk, null, 2), 'a second load must not rewrite');
 });

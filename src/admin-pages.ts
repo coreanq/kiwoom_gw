@@ -4,9 +4,10 @@
  * 표(<tr>)는 쓰지 않는다 (관리 화면의 표는 주문 기록 하나뿐).
  */
 
+import type { Broker, Brokers } from './brokers/types.ts';
 import type { DeliverOutcome } from './link-mail.ts';
 import type { MailKind, MailStats } from './mailer.ts';
-import { consentLabel, esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
+import { brokerLabel, consentLabel, esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
 import type { Application, Permission, User } from './store.ts';
 
 /** 운영자 메일 결과. nomailer: 메일 발송 설정이 없어 보내지 않음 */
@@ -41,6 +42,8 @@ export interface SignupView {
   switchOn: boolean;
   /** 신청을 열지 못하게 하는 빠진 조건의 이름. 비어 있으면 신청을 받는 중 */
   blockers: string[];
+  /** 토스증권 공개 신청: 스위치(meta.tossApplyOpen), 받지 않는 이유 (비어 있으면 받는 중), 토스가 이 서버에 있는가 */
+  toss: { switchOn: boolean; reasons: string[]; connected: boolean };
   /** 메일 발송 현황. null 이면 메일 발송 설정이 없다 */
   mail: MailStats | null;
 }
@@ -54,9 +57,22 @@ export function signupSection(v: SignupView): string {
   <div class="row"><b>지금 신청: ${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="warn">빠진 것: ${v.blockers.map(esc).join(', ')}</span>`}</div>
   <div class="row">스위치 ${v.switchOn ? '켜짐' : '꺼짐'}
     <form class="inline" method="post" action="/admin/apply/open"><input type="hidden" name="open" value="${v.switchOn ? 'off' : 'on'}"><button>${v.switchOn ? '신청 받기 끄기' : '신청 받기 켜기'}</button></form></div>
+${tossRows(v.toss)}
 </div>
 <h2>메일 발송</h2>
 ${v.mail ? mailCard(v.mail) : '<p class="muted">메일 발송 설정 없음</p>'}`;
+}
+
+/** 토스증권 공개 신청: 받는지, 받지 않는 이유, 스위치. 켜고 끄는 것은 운영자 스위치뿐이고 기본은 꺼짐 */
+function tossRows(t: SignupView['toss']): string {
+  const open = t.reasons.length === 0;
+  // 토스가 이 서버에 없으면 켜기 버튼은 없다 (켜지지 않는다). 켜져 있으면 끄기 버튼은 언제나
+  const button = t.switchOn || t.connected
+    ? `\n    <form class="inline" method="post" action="/admin/apply/toss"><input type="hidden" name="open" value="${t.switchOn ? 'off' : 'on'}"><button>${t.switchOn ? '토스 신청 받기 끄기' : '토스 신청 받기 켜기'}</button></form>`
+    : '';
+  return `  <div class="row"><b>토스증권 신청: ${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="muted">(${t.reasons.map(esc).join(', ')})</span>`}</div>
+  <div class="row">토스 신청 스위치 ${t.switchOn ? '켜짐' : '꺼짐'}${button}
+    <span class="muted">받는 중이면 공개 신청서에서 키움증권과 토스증권 중 하나를 고릅니다. 끄면 키움증권만 받고, 이미 들어온 토스증권 신청은 그대로 승인할 수 있습니다.</span></div>`;
 }
 
 /** 종류별 오늘 보낸 수와 남은 양. 신청 확인·재발급은 월 한도와 429 차단에도 걸리고, 운영자 발송은 하루 한도만 본다 */
@@ -80,34 +96,41 @@ ${rows}
 ${blocked}</div>`;
 }
 
-function applicationInfo(a: Application, state: string): string {
+function applicationInfo(a: Application, state: string, brokers: Brokers): string {
   return `  <div class="row"><b>${esc(a.name)}</b> ${esc(a.email)} <span class="muted">${state}</span></div>
-  <div class="row muted">희망 ${MODE_LABELS[a.mode]} · ${permissionList(a.permissions)} · ${consentLabel(a.consent)} · 신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? ` · 메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</div>
+  <div class="row muted">${brokerLabel(brokers, a.broker)} · 희망 ${MODE_LABELS[a.mode]} · ${permissionList(a.permissions)} · ${consentLabel(a.consent, a.broker, brokers)} · 신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? ` · 메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</div>
   <div class="row">사유: ${esc(a.reason)}</div>`;
 }
 
+/** 승인 폼: 신청한 증권사의 모드·권한만 (신청한 값으로 채워 둠). 그 증권사가 이 서버에 없으면 승인하지 못한다는 안내 */
+function approveForm(a: Application, broker: Broker<any> | undefined): string {
+  if (!broker) return '  <div class="row warn">이 서버에 연결되지 않은 증권사의 신청이라 승인할 수 없습니다. 거절하거나, 그 증권사를 서버에 연결한 뒤 승인하세요.</div>';
+  const mode = broker.modes.includes(a.mode) ? a.mode : broker.modes[0];
+  return `  <form method="post" action="/admin/applications/${esc(a.id)}/approve"><div class="row">${modeSelect(mode, undefined, broker.modes)} ${permissionBoxes(a.permissions, undefined, broker.permissions)} <button>승인</button></div></form>`;
+}
+
 /** 확인 대기: 모드·권한(신청한 값으로 채워 둠)을 정해 승인, 또는 거절 */
-function pendingCard(a: Application): string {
+function pendingCard(a: Application, brokers: Brokers): string {
   const id = esc(a.id);
   return `<div class="card app">
-${applicationInfo(a, '확인 대기')}
-  <form method="post" action="/admin/applications/${id}/approve"><div class="row">${modeSelect(a.mode)} ${permissionBoxes(a.permissions)} <button>승인</button></div></form>
+${applicationInfo(a, '확인 대기', brokers)}
+${approveForm(a, brokers[a.broker])}
   <div class="row"><form class="inline" method="post" action="/admin/applications/${id}/reject"><button>거절</button></form> <span class="muted">거절하면 신청 내용을 지우고 거절 메일을 보냅니다.</span></div>
 </div>`;
 }
 
 /** 메일 확인 전: 보기만 한다 (주소 소유가 확인되지 않았다. 24시간 뒤 저절로 지워진다) */
-function unconfirmedCard(a: Application): string {
+function unconfirmedCard(a: Application, brokers: Brokers): string {
   return `<div class="card app">
-${applicationInfo(a, '메일 확인 전 (24시간 안에 확인하지 않으면 지워집니다)')}
+${applicationInfo(a, '메일 확인 전 (24시간 안에 확인하지 않으면 지워집니다)', brokers)}
 </div>`;
 }
 
-/** 확인 대기 신청을 먼저, 그다음 메일 확인 전 신청 */
-export function applicationsSection(applications: Application[], cap: number): string {
+/** 확인 대기 신청을 먼저, 그다음 메일 확인 전 신청. brokers: 이 서버의 증권사 (신청한 증권사의 모드·권한·고지) */
+export function applicationsSection(applications: Application[], cap: number, brokers: Brokers): string {
   const pending = applications.filter((a) => a.state === 'pending');
   const unconfirmed = applications.filter((a) => a.state === 'unconfirmed');
-  const cards = [...pending.map(pendingCard), ...unconfirmed.map(unconfirmedCard)].join('\n');
+  const cards = [...pending.map((a) => pendingCard(a, brokers)), ...unconfirmed.map((a) => unconfirmedCard(a, brokers))].join('\n');
   const rejectAll = pending.length > 0
     ? `<div class="card"><form method="post" action="/admin/applications/reject-all"><div class="row"><b>대기 전부 거절</b>
   <label class="muted"><input type="checkbox" name="confirm" required> 확인 대기 ${pending.length}건을 모두 거절하고 지웁니다</label> <button>대기 전부 거절</button></div></form></div>`
@@ -158,21 +181,39 @@ export function mailResultPage(title: string, user: User, outcome: AdminMailOutc
   return resultPage(title, `<p>${who(user)}: ${outcomeHtml(outcome)}</p>`);
 }
 
+/**
+ * 증권사 바꾸기의 결과. outcome null: 메일이 없는 사용자라 보내지 않았다.
+ * 키 입력 메일이 쓸 수 있게 나가지 않았고 정지된 사용자가 아니면 화면에 초대 링크를 만드는 버튼
+ */
+/** notes: 첫 문단 바로 뒤에 강조해 알릴 문장 (모의투자→실전투자 nowRealOrders, 옛 증권사에 남는 주문 ordersLeftLine) */
+export function brokerSwitchedPage(user: User, from: string, to: string, outcome: AdminMailOutcome | null, notes: readonly string[]): string {
+  const mail = outcome === null ? '<p>메일이 없는 사용자라 메일을 보내지 않았습니다.</p>' : `<p>키 입력 메일: ${outcomeHtml(outcome)}</p>`;
+  const offer = outcome === 'sent' || user.status === 'suspended'
+    ? ''
+    : `<p class="warn">아래 버튼으로 초대 링크를 만들어 직접 전달하세요.</p>
+<form method="post" action="/admin/users/${esc(user.id)}/invite"><button>초대 링크 만들기</button></form>`;
+  const status = user.status === 'suspended' ? '정지 (재개하면 키 입력 전)' : '승인됨 (키 입력 전)';
+  return resultPage('증권사 변경', `<p>${who(user)} 님의 증권사를 ${esc(from)}에서 ${esc(to)}으로 바꿨습니다. 지금 상태: ${status}.</p>
+${notes.map((n) => `<p class="warn"><b>${esc(n)}</b></p>\n`).join('')}<p>지금까지 쓰던 통합 키와 키 묶음, 고지 동의를 지웠습니다. 새 증권사의 키를 넣어 새 통합 키를 받아야 합니다. 주문 기록은 그대로 남습니다.</p>
+${mail}
+${offer}`);
+}
+
 const LINK_PAGES = {
   invite: {
     title: '초대 링크',
-    what: '링크에서 키움 앱 키와 시크릿 키를 넣으면 통합 키가 한 번 나오고, 그때 기존 통합 키(접속 토큰)는 무효가 됩니다.',
+    what: (brokerName: string) => `링크에서 ${brokerName} 키를 넣으면 통합 키가 한 번 나오고, 그때 기존 통합 키(접속 토큰)는 무효가 됩니다.`,
   },
 } as const;
 
-/** 화면에 한 번만 보여 주는 링크 (초대). validity 는 "7일" 같은 유효 시간 */
-export function linkCreatedPage(user: User, kind: keyof typeof LINK_PAGES, link: string, validity: string): string {
+/** 화면에 한 번만 보여 주는 링크 (초대). validity 는 "7일" 같은 유효 시간. broker: 그 사용자의 증권사 (키를 넣을 곳) */
+export function linkCreatedPage(user: User, kind: keyof typeof LINK_PAGES, link: string, validity: string, broker: Pick<Broker<any>, 'name'>): string {
   const p = LINK_PAGES[kind];
   return layout(
     p.title,
     `<h1>${esc(user.name)}님 ${p.title}</h1>
 <p class="token">${esc(link)}</p>
-<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. ${esc(validity)} 안에 한 번 쓸 수 있습니다. ${p.what}</p>
+<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. ${esc(validity)} 안에 한 번 쓸 수 있습니다. ${esc(p.what(broker.name))}</p>
 <p>링크는 AI 에이전트에게 주지 말고 직접 열라고 전해 주세요.</p>
 <p class="muted">이 화면을 벗어나면 링크를 다시 볼 수 없습니다. 잃어버리면 새로 만드세요. 새로 만들면 이전 링크는 더 쓸 수 없습니다.</p>
 <p><a href="/admin">관리 화면으로</a></p>`,

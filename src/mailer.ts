@@ -10,10 +10,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 
 export type MailKind = 'confirm' | 'recover' | 'admin';
-export interface MailMessage { to: string; subject: string; text: string; html: string }
+/** senderName: 보내는 이 이름 (받는 사람의 증권사 서버 이름). 없으면 SENDER_NAME */
+export interface MailMessage { to: string; subject: string; text: string; html: string; senderName?: string }
 export type SendFn = (m: MailMessage) => Promise<{ ok: boolean; status: number }>;
 
-const SENDER_NAME = '키움 중계 서버';
+/** 보내는 이 이름의 기본값 (키움 메일과 증권사를 모르는 메일) */
+export const SENDER_NAME = '키움 중계 서버';
 
 export function cloudflareSender(
   cfg: { accountId: string; apiToken: string; from: string; replyTo: string | null },
@@ -23,7 +25,7 @@ export function cloudflareSender(
   return async (m) => {
     const body: Record<string, unknown> = {
       to: m.to,
-      from: { address: cfg.from, name: SENDER_NAME },
+      from: { address: cfg.from, name: m.senderName ?? SENDER_NAME },
       ...(cfg.replyTo ? { reply_to: cfg.replyTo } : {}),
       subject: m.subject,
       text: m.text,

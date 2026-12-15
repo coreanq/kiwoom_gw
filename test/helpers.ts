@@ -1,6 +1,7 @@
 /** 테스트용 가짜 키움 서버 (fetch 대체). 실제 네트워크는 쓰지 않는다. */
 
 import { kiwoomBroker, type KiwoomBrokerDeps } from '../src/brokers/kiwoom/index.ts';
+import { TOSS_NOTICE } from '../src/brokers/toss/notice.ts';
 import type { Brokers } from '../src/brokers/types.ts';
 import { NOTICE_VERSION } from '../src/notice.ts';
 
@@ -11,6 +12,9 @@ export function kiwoomOnly(deps: KiwoomBrokerDeps): Brokers {
 
 /** 현재 고지 버전에 동의한 사용자 (고지 동의 확인을 지나는 /api 테스트용) */
 export const currentConsent = () => ({ version: NOTICE_VERSION, at: '2026-12-11T00:00:00.000Z' });
+
+/** 토스 고지의 현재 버전에 동의한 토스 사용자 (고지는 증권사마다 따로, 동의 기록은 그 증권사를 적는다) */
+export const tossConsent = () => ({ version: TOSS_NOTICE.version, at: '2026-12-14T00:00:00.000Z', broker: 'toss' as const });
 
 export interface Call {
   url: string;

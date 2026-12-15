@@ -129,7 +129,7 @@ test('confirmed reserve-buy sends kt03311 once (general reservation, limit 00) a
   const body: any = await r.json();
   assert.deepEqual(body, {
     ok: true, outcome: 'accepted', seq: '0000010', registeredDate: '20261211', message: '예약주문 입력이 완료되었습니다.',
-    order: { side: 'buy', code: '005930', qty: 1, type: 'limit', price: 299000, mode: 'mock' },
+    order: { side: 'buy', code: '005930', qty: 1, type: 'limit', price: 299000, mode: 'mock' }, broker: 'kiwoom', brokerName: '키움증권',
   });
   const sent = fake.apiCalls();
   assert.equal(sent.length, 1, 'no fill check: a reservation is not an order yet');

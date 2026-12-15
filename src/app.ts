@@ -12,7 +12,9 @@ import { Hono, type Context } from 'hono';
 import { routePath } from 'hono/route';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { publicRoutes } from './apply.ts';
-import { authenticate, AuthError, requireAnyPermission, requirePermission } from './auth.ts';
+import {
+  authenticate, AuthError, BROKER_UNAVAILABLE_MESSAGE, modeUnavailableMessage, NO_TOKEN_MESSAGE, requireAnyPermission, requirePermission, requireUnchanged,
+} from './auth.ts';
 import type { OrderLog } from './audit.ts';
 import { ensureBound, type BindDeps } from './binding.ts';
 import type { Feature } from './brokers/features.ts';
@@ -30,10 +32,12 @@ import type { Mailer } from './mailer.ts';
 import { linkRoutes } from './links.ts';
 import { placeOrder, runPrepared, type OrderTools } from './orders.ts';
 import { linkCreatedPage } from './admin-pages.ts';
-import { adminRoutes, adminTop, type AdminDeps } from './admin-routes.ts';
+import {
+  adminRoutes, adminTop, brokerMissingMessage, formBroker, modeNotOfferedMessage, NO_BROKER_CHOICE, type AdminDeps,
+} from './admin-routes.ts';
 import { adminPage, COPY_SCRIPT_SRC, messagePage } from './pages.ts';
 import { hasMailDomain, type HasMailDomain, type VerifyTurnstile } from './public-guard.ts';
-import { PERMISSIONS, type Mode, type Permission, type Store, type User } from './store.ts';
+import { PERMISSIONS, type BrokerId, type Mode, type Permission, type Store, type User } from './store.ts';
 
 export interface AdminOptions {
   /** Access JWT 를 검증해 관리자 이메일을 돌려준다. 실패·미설정이면 null */
@@ -70,7 +74,11 @@ export interface Deps {
 
 /** keyRefused: GET /me 에서 처음 쓰는 키를 증권사가 거절한 이유 (묶기가 넘겨줌). creds: 그 증권사의 parseCreds 가 돌려준 키 */
 type Env = {
-  Variables: { user: User; broker: Broker<any>; creds: unknown; adminEmail: string; keyRefused: BrokerError | undefined; arrivedAt: number };
+  Variables: {
+    user: User; broker: Broker<any>; creds: unknown; adminEmail: string; keyRefused: BrokerError | undefined; arrivedAt: number;
+    /** /api: 이 요청이 인증한 접속 토큰의 해시 (주문을 보내기 직전에 지금 사용자의 것과 비교한다) */
+    authTokenHash: string | null;
+  };
 };
 
 /** 관리·초대 HTML 응답 공통 헤더 */
@@ -114,6 +122,12 @@ function parseUserForm(form: Record<string, unknown>): { name: string; mode: Mod
   return { name, mode, permissions: PERMISSIONS.filter((p) => picked.has(p)) };
 }
 
+/** 그 증권사에 맞춘 사용자 폼: 증권사가 주지 않는 모드는 400, 증권사가 쓰지 않는 권한은 버린다 */
+function fitBroker<T extends { mode: Mode; permissions: Permission[] }>(broker: Broker<any>, f: T): T {
+  if (!broker.modes.includes(f.mode)) throw new InputError(modeNotOfferedMessage(broker, f.mode));
+  return { ...f, permissions: f.permissions.filter((p) => broker.permissions.includes(p)) };
+}
+
 /**
  * 취소·정정·예약·예약 취소 본문의 confirm 원래 값. 객체가 아닌 본문은 confirm 없음.
  * 증권사를 부르기 전에 꺼내 둔다: 증권사가 본문을 고쳐 써도 보낼지는 바뀌지 않는다.
@@ -155,8 +169,8 @@ export function createApp(deps: Deps) {
   app.get('/health', (c) => c.json({ ok: true }));
 
   // 루트도 같은 사용법: 에이전트는 도메인만 알면 여기서 읽는다
-  app.get('/', (c) => c.text(guideText(deps.site.publicOrigin)));
-  app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin)));
+  app.get('/', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
+  app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
   // 에이전트가 호출 코드를 직접 짜지 않도록 미리 만든 클라이언트
   app.get('/kiwoom_gw.py', (c) => c.text(clientScript(deps.site.publicOrigin)));
   // 가이드·초대 화면의 화면 캡처 (에이전트가 사용자에게 보여 줄 수 있음)
@@ -186,30 +200,45 @@ export function createApp(deps: Deps) {
     if (!u) throw new InputError('없는 사용자입니다.');
     return u;
   };
-
-  const adminDeps: AdminDeps = {
-    store, publicOrigin, mailer: deps.mailer, verifyTurnstile: deps.verifyTurnstile, operatorContact: deps.operatorContact,
+  /** 이 서버의 그 증권사. 없으면 400 (아무것도 바꾸지 않고 링크도 만들지 않는다) */
+  const brokerHere = (id: BrokerId): Broker<any> => {
+    const b = brokers[id];
+    if (!b) throw new InputError(brokerMissingMessage(id));
+    return b;
   };
 
-  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100), adminTop(adminDeps))));
+  const adminDeps: AdminDeps = {
+    store, brokers, publicOrigin, mailer: deps.mailer, verifyTurnstile: deps.verifyTurnstile, operatorContact: deps.operatorContact,
+  };
 
+  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100), adminTop(adminDeps), brokers)));
+
+  // 사용자 추가: 폼의 증권사 (칸이 없으면 키움). 그 증권사가 이 서버에 있어야 하고, 모드·권한은 그 증권사에 맞춘다
   app.post('/admin/users', async (c) => {
-    store.createUser(parseUserForm(await c.req.parseBody({ all: true })));
+    const form = await c.req.parseBody({ all: true });
+    const id = formBroker(form.broker);
+    if (id === null) throw new InputError(NO_BROKER_CHOICE);
+    store.createUser({ ...fitBroker(brokerHere(id), parseUserForm(form)), broker: id });
     return back(c);
   });
 
+  // 고치기: 증권사는 바꾸지 않는다 (증권사 바꾸기는 /admin/users/:id/broker). 모드·권한은 본문을 읽은 뒤의 그 사용자의 증권사에 맞춘다
   app.post('/admin/users/:id', async (c) => {
+    userOr404(c.req.param('id'));
+    const form = await c.req.parseBody({ all: true });
     const u = userOr404(c.req.param('id'));
-    store.updateUser(u.id, parseUserForm(await c.req.parseBody({ all: true })));
+    store.updateUser(u.id, fitBroker(brokerHere(u.broker), parseUserForm(form)));
     return back(c);
   });
 
-  // 화면에 한 번 보여 주는 초대 링크. 메일의 초대 링크와 같은 7일, 같은 /l/ 주소 (예전 /invite/ 링크도 그대로 열린다)
+  // 화면에 한 번 보여 주는 초대 링크. 메일의 초대 링크와 같은 7일, 같은 /l/ 주소 (예전 /invite/ 링크도 그대로 열린다).
+  // 링크 화면이 그 사용자의 증권사를 쓴다: 이 서버에 없는 증권사면 만들지 않는다
   app.post('/admin/users/:id/invite', (c) => {
     const u = userOr404(c.req.param('id'));
+    const broker = brokerHere(u.broker);
     const ttl = linkTtlMs('invite');
     const raw = store.createLink('invite', { userId: u.id }, ttl);
-    return page(c, linkCreatedPage(u, 'invite', `${publicOrigin}/l/${raw}`, validity(ttl)));
+    return page(c, linkCreatedPage(u, 'invite', `${publicOrigin}/l/${raw}`, validity(ttl), broker));
   });
 
   app.post('/admin/users/:id/suspend', (c) => {
@@ -247,7 +276,7 @@ export function createApp(deps: Deps) {
 
   // ── 공개 신청 (누구나, 같은 출처 POST 만) ─────────────────
   app.route('/', publicRoutes({
-    store, publicOrigin, now,
+    store, brokers, publicOrigin, now,
     mailer: deps.mailer,
     verifyTurnstile: deps.verifyTurnstile,
     hasMailDomain: deps.hasMailDomain ?? hasMailDomain,
@@ -271,12 +300,20 @@ export function createApp(deps: Deps) {
     // 누구도 저장된 기록이나, 기록 줄·권한 검사가 읽는 사용자를 바꾸지 못한다
     const user = frozenUser(record);
     c.set('user', user); // 묶기에서 막혀도 notice 를 붙일 수 있게 일찍 둔다
+    c.set('authTokenHash', user.tokenHash);
+    c.set('broker', broker); // notice 는 이 증권사의 고지와 비교한다 (사용자와 같이 일찍)
     const last = user.lastUsedAt ? Date.parse(user.lastUsedAt) : 0;
     if (Date.now() - last > LAST_USED_WRITE_MS) store.updateUser(user.id, { lastUsedAt: new Date().toISOString() });
     // 키 묶기는 처리 전에. 막히면 처리하지 않는다 (주문이 남의 키로 나가지 않게)
+    /** 키를 증명하는 사이 운영자가 증권사를 바꿨으면, 그 사이 옛 증권사가 기억한 것(토큰 등)을 다시 지운다 */
+    const forgetIfSwitched = () => {
+      const now = store.getUser(user.id);
+      if (now && now.broker !== broker.id) broker.dropUser(user.id);
+    };
     try {
       await ensureBound(binding, user, broker, creds);
     } catch (err) {
+      forgetIfSwitched();
       // GET /me 만: 처음 쓰는 키를 키움이 거절했으면 me 가 그 이유를 알린다 (첫 사용 확인용). 아무것도 묶이지 않았다.
       // 키움이 답하지 않은 경우(연결 실패·시간 초과, answered 아님)와 다른 사용자의 키 403 은 그대로 던진다
       const refusedOnMe = c.req.method === 'GET' && c.req.path === '/api/me' && err instanceof BrokerError && err.answered;
@@ -286,9 +323,15 @@ export function createApp(deps: Deps) {
     // 묶기(증권사의 키 증명)를 기다리는 동안 운영자가 바꾼 권한·모드를 이 요청도 따르게, 마지막 기다림 뒤에 다시 읽어 얼린다
     const fresh = frozenUser(store.getUser(user.id) ?? record);
     c.set('user', fresh);
-    // 고지 동의는 묶기 다음, 핸들러 전에 (정지·다른 사용자의 키 답이 동의 답보다 먼저)
-    requireConsent(c, fresh, now());
-    c.set('broker', broker);
+    // 그 사이 증권사나 모드가 바뀌었으면 처음 확인(authenticate)과 같은 답으로 막는다: 이 증권사·이 키로 다른 증권사나 없는 모드를 다루지 않는다.
+    // 증권사 바꾸기로 접속 토큰까지 죽었으면 새 요청과 같은 401
+    if (brokers[fresh.broker] !== broker) {
+      forgetIfSwitched();
+      throw fresh.tokenHash !== user.tokenHash ? new AuthError(401, NO_TOKEN_MESSAGE) : new AuthError(403, BROKER_UNAVAILABLE_MESSAGE);
+    }
+    if (!broker.modes.includes(fresh.mode)) throw new AuthError(403, modeUnavailableMessage(broker, fresh.mode));
+    // 고지 동의는 묶기 다음, 핸들러 전에 (정지·다른 사용자의 키 답이 동의 답보다 먼저). 이 사용자의 증권사 고지와 비교한다
+    requireConsent(c, fresh, broker, now());
     c.set('creds', creds);
     await next();
   });
@@ -298,6 +341,17 @@ export function createApp(deps: Deps) {
     user: c.get('user') as User,
     creds: c.get('creds'),
   });
+
+  /**
+   * 주문을 보내기 직전에 공통 주문 코드(src/orders.ts)가 부르는 확인: 이 요청의 사용자가 지금도 같은 증권사·같은 접속 토큰이고
+   * 사용 중인가 (증권사 기능을 기다리는 사이 정지·증권사 변경·키 재발급). 아니면 새 요청이 받을 답으로 던진다.
+   * 접속 토큰은 이 요청이 인증한 그 토큰과 비교한다 (미들웨어가 나중에 다시 읽은 사본은 그 사이 재발급된 토큰을 가질 수 있다)
+   */
+  const unchangedUser = (c: { get: (k: 'user' | 'authTokenHash') => unknown }) => {
+    const user = c.get('user') as User;
+    const tokenHash = c.get('authTokenHash') as string | null;
+    return () => requireUnchanged(store, { id: user.id, broker: user.broker, tokenHash });
+  };
 
   /** 사용자의 증권사에서 이 기능을 꺼낸다. 없으면 증권사를 부르기 전에 501 (UnsupportedError) */
   const opOf = <K extends keyof Ops>(c: { get: (k: 'broker') => unknown }, feature: Feature, name: K): NonNullable<Ops<any>[K]> => {
@@ -344,203 +398,203 @@ export function createApp(deps: Deps) {
 
   // /stocks/:code 보다 먼저 둔다 ("search" 가 종목코드로 읽히지 않게)
   api.get('/stocks/search', async (c) => {
+    const op = opOf(c, 'search', 'searchStocks');
     requirePermission(c.get('user'), 'info');
     const q = parseSearchQuery(c.req.query('q'));
-    const op = opOf(c, 'search', 'searchStocks');
     return c.json(await op(ctx(c), q));
   });
 
   api.get('/stocks/:code', async (c) => {
+    const op = opOf(c, 'stock', 'stockInfo');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'stock', 'stockInfo');
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/chart', async (c) => {
+    const op = opOf(c, 'chart', 'stockChart');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'chart', 'stockChart');
     return c.json(await op(ctx(c), code, chartQuery(c, 'chart')));
   });
 
   api.get('/stocks/:code/orderbook', async (c) => {
+    const op = opOf(c, 'orderbook', 'orderbook');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'orderbook', 'orderbook');
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/profile', async (c) => {
+    const op = opOf(c, 'profile', 'stockProfile');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'profile', 'stockProfile');
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/investors', async (c) => {
+    const op = opOf(c, 'investors', 'stockInvestors');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'investors', 'stockInvestors');
     return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/stocks/:code/investors/total', async (c) => {
+    const op = opOf(c, 'investors-total', 'stockInvestorsTotal');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'investors-total', 'stockInvestorsTotal');
     return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/stocks/:code/strength', async (c) => {
+    const op = opOf(c, 'strength', 'strength');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'strength', 'strength');
     return c.json(await op(ctx(c), code, c.req.query()));
   });
 
   api.get('/stocks/:code/after-hours', async (c) => {
+    const op = opOf(c, 'after-hours', 'afterHours');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'after-hours', 'afterHours');
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/stocks/:code/short', async (c) => {
+    const op = opOf(c, 'short', 'shortSelling');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'short', 'shortSelling');
     return c.json(await op(ctx(c), code, c.req.query(), now()));
   });
 
   api.get('/stocks/:code/credit', async (c) => {
+    const op = opOf(c, 'credit', 'credit');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'credit', 'credit');
     return c.json(await op(ctx(c), code, c.req.query(), kstDate(now())));
   });
 
   api.get('/market/investors', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'market-investors', 'marketInvestors');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/rankings/:kind', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'rank', 'rankings');
+    requirePermission(c.get('user'), 'info');
     const kind = c.req.param('kind');
     requireValue(c, 'rank', kind.trim());
     return c.json(await op(ctx(c), kind, c.req.query()));
   });
 
   api.get('/themes', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'themes', 'themes');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/themes/:code', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'themes', 'theme');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.param('code'), c.req.query()));
   });
 
   api.get('/sectors', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'sectors', 'sectors');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/sectors/investors', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'sector-investors', 'sectorInvestors');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/sectors/:code/stocks', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'sectors', 'sectorStocks');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.param('code'), c.req.query()));
   });
 
   api.get('/etf/:code', async (c) => {
+    const op = opOf(c, 'etf', 'etf');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    const op = opOf(c, 'etf', 'etf');
     return c.json(await op(ctx(c), code, c.req.query()));
   });
 
   api.get('/etfs', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'etf', 'etfList');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/news', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'news', 'news');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.query()));
   });
 
   api.get('/news/:id', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'news', 'newsDetail');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c), c.req.param('id')));
   });
 
   api.get('/index/:code', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'index', 'indexInfo');
+    requirePermission(c.get('user'), 'info');
     const code = c.req.param('code');
     requireValue(c, 'index', code.trim());
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/index/:code/chart', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'index-chart', 'indexChart');
+    requirePermission(c.get('user'), 'info');
     const code = c.req.param('code');
     requireValue(c, 'index', code.trim());
     return c.json(await op(ctx(c), code, chartQuery(c, 'index-chart')));
   });
 
   api.get('/balance', async (c) => {
-    requirePermission(c.get('user'), 'balance');
     const op = opOf(c, 'balance', 'balance');
+    requirePermission(c.get('user'), 'balance');
     return c.json(await op(ctx(c)));
   });
 
   api.get('/cash', async (c) => {
-    requirePermission(c.get('user'), 'balance');
     const op = opOf(c, 'cash', 'cash');
+    requirePermission(c.get('user'), 'balance');
     return c.json(await op(ctx(c)));
   });
 
   api.get('/history', async (c) => {
-    requirePermission(c.get('user'), 'balance');
     const op = opOf(c, 'history', 'history');
+    requirePermission(c.get('user'), 'balance');
     return c.json(await op(ctx(c), c.req.query(), kstDate(now())));
   });
 
   api.get('/pnl', async (c) => {
+    const op = opOf(c, 'pnl', 'realizedPnl');
     requirePermission(c.get('user'), 'balance');
     const raw = c.req.query('code');
     const code = raw ? parseCode(raw) : null;
-    const op = opOf(c, 'pnl', 'realizedPnl');
     return c.json(await op(ctx(c), c.req.query(), kstDate(now()), code));
   });
 
   api.get('/pnl/today', async (c) => {
+    const op = opOf(c, 'pnl', 'todayPnl');
     requirePermission(c.get('user'), 'balance');
     const code = parseCode(c.req.query('code') ?? '');
-    const op = opOf(c, 'pnl', 'todayPnl');
     return c.json(await op(ctx(c), code));
   });
 
   api.get('/journal', async (c) => {
-    requirePermission(c.get('user'), 'balance');
     const op = opOf(c, 'journal', 'journal');
+    requirePermission(c.get('user'), 'balance');
     return c.json(await op(ctx(c), c.req.query(), kstDate(now())));
   });
 
@@ -548,38 +602,39 @@ export function createApp(deps: Deps) {
   const ORDER_VIEW: Permission[] = ['balance', 'buy', 'sell'];
 
   api.get('/orders/open', async (c) => {
-    requireAnyPermission(c.get('user'), ORDER_VIEW);
     const op = opOf(c, 'orders', 'openOrders');
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
     return c.json(await op(ctx(c)));
   });
 
   // 날짜가 없거나 오늘이면 오늘 체결(ka10076), 지난 날짜면 그날의 체결 하나하나(kt00009)
   api.get('/orders/filled', async (c) => {
+    // 어느 쪽을 쓸지는 날짜를 읽어야 알지만 날짜는 권한 검사 뒤에 읽으므로 둘 다 먼저 꺼낸다
+    const todayOp = opOf(c, 'orders', 'filledOrders');
+    const pastOp = opOf(c, 'orders', 'fillsOn');
     requireAnyPermission(c.get('user'), ORDER_VIEW);
     const date = dateParam(c.req.query('date'), 'date');
     if (date === null || date === kstDate(now())) {
-      const op = opOf(c, 'orders', 'filledOrders');
-      return c.json(await op(ctx(c)));
+      return c.json(await todayOp(ctx(c)));
     }
-    const op = opOf(c, 'orders', 'fillsOn');
-    return c.json(await op(ctx(c), date));
+    return c.json(await pastOp(ctx(c), date));
   });
 
   api.get('/orders/available', async (c) => {
+    const op = opOf(c, 'available', 'available');
     const q = parseAvailable(c.req.query());
     requirePermission(c.get('user'), q.side);
-    const op = opOf(c, 'available', 'available');
     return c.json(await op(ctx(c), q));
   });
 
   for (const side of ['buy', 'sell'] as const) {
     api.post(`/orders/${side}`, async (c) => {
+      opOf(c, 'order', 'beginOrder'); // 없으면 미리보기 전에 501
       requirePermission(c.get('user'), side);
       const order = parseOrder(await c.req.json().catch(() => null));
-      opOf(c, 'order', 'beginOrder'); // 없으면 미리보기 전에 501
       requireValue(c, 'order', order.type);
       // 미리보기·이중 주문 막기·기록·한 번만 보내기는 증권사와 상관없이 여기서 (증권사는 보내기와 체결 확인만)
-      const r = await placeOrder(c.get('broker'), ctx(c), side, order, orderTools, c.get('arrivedAt'));
+      const r = await placeOrder(c.get('broker'), ctx(c), side, order, orderTools, unchangedUser(c), c.get('arrivedAt'));
       return c.json(r.body, r.status);
     });
   }
@@ -589,69 +644,69 @@ export function createApp(deps: Deps) {
   // 미리보기·이중 주문 막기·기록·한 번만 보내기는 매수·매도처럼 여기서 (runPrepared)
   for (const action of ['cancel', 'modify'] as const) {
     api.post(`/orders/${action}`, async (c) => {
+      const op = opOf(c, 'amend', 'amendOrder');
       requireAnyPermission(c.get('user'), ['buy', 'sell']);
       const body: unknown = await c.req.json().catch(() => null);
-      const op = opOf(c, 'amend', 'amendOrder');
       const confirm = rawConfirm(body);
       const prepared = await op(ctx(c), action, body);
-      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
+      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools, unchangedUser(c));
       return c.json(r.body, r.status);
     });
   }
 
   // 예약주문: 조회는 다른 주문 조회처럼 잔고·매수·매도 중 하나, 예약 매수·매도는 매수·매도 권한, 예약 취소는 둘 중 하나
   api.get('/reservations', async (c) => {
+    const op = opOf(c, 'reservations', 'reservations');
     requireAnyPermission(c.get('user'), ORDER_VIEW);
     const date = dateParam(c.req.query('date'), 'date');
     const registered = dateParam(c.req.query('registered'), 'registered');
-    const op = opOf(c, 'reservations', 'reservations');
     return c.json(await op(ctx(c), date, kstDate(now()), registered));
   });
 
   for (const side of ['buy', 'sell'] as const) {
     api.post(`/reservations/${side}`, async (c) => {
+      const op = opOf(c, 'reservations', 'placeReservation');
       requirePermission(c.get('user'), side);
       const body: unknown = await c.req.json().catch(() => null);
-      const op = opOf(c, 'reservations', 'placeReservation');
       const confirm = rawConfirm(body);
       const prepared = await op(ctx(c), side, body);
-      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
+      const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools, unchangedUser(c));
       return c.json(r.body, r.status);
     });
   }
 
   api.post('/reservations/cancel', async (c) => {
+    const op = opOf(c, 'reservations', 'cancelReservation');
     requireAnyPermission(c.get('user'), ['buy', 'sell']);
     const body: unknown = await c.req.json().catch(() => null);
-    const op = opOf(c, 'reservations', 'cancelReservation');
     const confirm = rawConfirm(body);
     const prepared = await op(ctx(c), body);
-    const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools);
+    const r = await runPrepared(c.get('broker'), ctx(c), prepared, parseConfirm(confirm), orderTools, unchangedUser(c));
     return c.json(r.body, r.status);
   });
 
   // 주문번호가 증권사 형식이라 종목코드와 함께 그대로 넘긴다 (주문번호 오류가 먼저)
   api.get('/orders/:orderNo', async (c) => {
-    requireAnyPermission(c.get('user'), ORDER_VIEW);
     const op = opOf(c, 'orders', 'orderStatus');
+    requireAnyPermission(c.get('user'), ORDER_VIEW);
     return c.json(await op(ctx(c), c.req.param('orderNo'), c.req.query('code') ?? ''));
   });
 
   api.get('/conditions', async (c) => {
-    requirePermission(c.get('user'), 'condition');
     const op = opOf(c, 'conditions', 'conditionList');
+    requirePermission(c.get('user'), 'condition');
     return c.json(await op(ctx(c)));
   });
 
   api.post('/conditions/:seq/search', async (c) => {
-    requirePermission(c.get('user'), 'condition');
     const op = opOf(c, 'conditions', 'conditionSearch');
+    requirePermission(c.get('user'), 'condition');
     return c.json(await op(ctx(c), c.req.param('seq')));
   });
 
   api.get('/probe/realtime', async (c) => {
-    requirePermission(c.get('user'), 'info');
     const op = opOf(c, 'probe', 'realtimeProbe');
+    requirePermission(c.get('user'), 'info');
     return c.json(await op(ctx(c)));
   });
 

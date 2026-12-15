@@ -15,10 +15,10 @@ export class AuthError extends Error {
 }
 
 export const NO_TOKEN_MESSAGE = '접속 토큰이 없거나 올바르지 않습니다.';
-/** 통합 키의 모양이 틀렸을 때 (400) */
-export const KEY_FORMAT_MESSAGE = 'Authorization 값은 "Bearer 접속토큰.키움앱키.키움시크릿키" 한 값이어야 합니다 (점 두 개로 이어 붙임).';
-/** 다른 사용자에게 이미 묶인 키움 키 (/api 의 키 묶기와 링크 화면 공통). 다른 사용자가 누구인지는 말하지 않는다 */
-export const KEY_TAKEN_MESSAGE = '이 키움 키는 이미 다른 사용자에게 등록되어 있습니다. 본인 키가 맞다면 운영자에게 문의하세요.';
+/** 통합 키의 모양이 틀렸을 때, 사용자(그래서 증권사)를 알기 전 (400). 사용자를 찾은 뒤에는 그 증권사의 messages.keyFormat */
+export const KEY_SHAPE_MESSAGE = 'Authorization 값은 "Bearer 통합키" 한 값이어야 합니다. 초대 화면에서 만든 통합 키를 그대로 넣으세요.';
+/** 키움의 문구 (옮긴 곳: brokers/kiwoom/onboarding.ts). 예전 이름으로도 읽을 수 있게 둔다 */
+export { KEY_FORMAT_MESSAGE, KEY_TAKEN_MESSAGE } from './brokers/kiwoom/onboarding.ts';
 const SUSPENDED_MESSAGE = '사용이 정지된 계정입니다. 운영자에게 문의하세요.';
 /** 사용자의 증권사가 이 서버에 붙어 있지 않을 때 (/api 와 링크 화면 공통) */
 export const BROKER_UNAVAILABLE_MESSAGE = '이 계정의 증권사는 이 서버에서 쓸 수 없습니다. 운영자에게 문의하세요.';
@@ -34,7 +34,7 @@ export function authenticate(store: Store, brokers: Brokers, headers: Headers): 
   if (!match) throw new AuthError(401, NO_TOKEN_MESSAGE);
   // 접속 토큰 뒤의 부분은 몇 개든 증권사가 읽는다 (키움은 둘, 모양이 틀리면 parseCreds 가 400)
   const [token, ...rest] = match[1].split('.');
-  if (!token || rest.length === 0 || rest.some((part) => !part)) throw new AuthError(400, KEY_FORMAT_MESSAGE);
+  if (!token || rest.length === 0 || rest.some((part) => !part)) throw new AuthError(400, KEY_SHAPE_MESSAGE);
   const user = store.findUserByToken(token);
   if (!user) throw new AuthError(401, NO_TOKEN_MESSAGE);
   // 다른 증권사의 사용자를 이 서버에 있는 증권사로 다루지 않는다
@@ -45,17 +45,25 @@ export function authenticate(store: Store, brokers: Brokers, headers: Headers): 
   const creds = broker.parseCreds(rest);
 
   // 묶기는 요청 처리 전에 키움이 이 키로 토큰을 내준 뒤에 한다 (binding.ts) — 첫 요청의 오타 키가 묶이지 않게
-  checkUser(user, broker.fingerprint(creds));
+  checkUser(user, broker, broker.fingerprint(creds));
 
   return { user, broker, creds };
 }
 
-/** 이 사용자가 이 키(지문)로 쓸 수 있는가. 인증 때, 그리고 묶기에서 키움을 기다린 뒤 다시 본다 */
-export function checkUser(user: User, fingerprint: string): void {
+/**
+ * 주문을 보내기 직전에: 이 요청의 사용자(user)가 지금도 같은 증권사, 같은 접속 토큰이고 사용 중인가.
+ * 아니면 새 요청이 받을 답으로 던진다: 지워졌거나 접속 토큰·증권사가 바뀌었으면 401, 사용 중이 아니면(정지) 403
+ */
+export function requireUnchanged(store: Store, user: Pick<User, 'id' | 'broker' | 'tokenHash'>): void {
+  const now = store.getUser(user.id);
+  if (!now || now.tokenHash !== user.tokenHash || now.broker !== user.broker) throw new AuthError(401, NO_TOKEN_MESSAGE);
+  if (now.status !== 'active') throw new AuthError(403, SUSPENDED_MESSAGE);
+}
+
+/** 이 사용자가 이 키(지문)로 쓸 수 있는가. 인증 때, 그리고 묶기에서 증권사를 기다린 뒤 다시 본다 */
+export function checkUser(user: User, broker: Pick<Broker<any>, 'messages'>, fingerprint: string): void {
   if (user.status !== 'active') throw new AuthError(403, SUSPENDED_MESSAGE);
-  if (user.keyPin !== null && user.keyPin !== fingerprint) {
-    throw new AuthError(403, '이 접속 토큰에 등록된 키움 앱 키와 다릅니다. 키를 바꿨다면 운영자에게 키 묶음 해제를 요청하세요.');
-  }
+  if (user.keyPin !== null && user.keyPin !== fingerprint) throw new AuthError(403, broker.messages.pinMismatch);
 }
 
 export function requirePermission(user: User, permission: Permission): void {

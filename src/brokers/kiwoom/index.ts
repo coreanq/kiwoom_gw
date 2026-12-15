@@ -4,7 +4,7 @@
  * 주문 기록·이중 주문 표는 받지 않는다: 주문 요청의 미리보기·막기·기록·보내기는 src/orders.ts 가 한다.
  */
 
-import { AuthError, KEY_FORMAT_MESSAGE } from '../../auth.ts';
+import { AuthError } from '../../auth.ts';
 import { CHART_UNITS, INDEX_CHART_PERIODS, parseCode, STOCK_CHART_PERIODS, type ChartPeriod } from '../../input.ts';
 import { sha256 } from '../../store.ts';
 import { TrGate } from '../../tr-gate.ts';
@@ -23,6 +23,7 @@ import {
   ORDER_TYPES, parseReserveCancel, parseSeq, placeReservation, realtimeProbe, reservations, searchStocks, stockChart, stockInfo,
   StockList, stockProfile, type Ctx, type FillTiming, type FillWaitTiming,
 } from './operations.ts';
+import { KIWOOM_ONBOARDING } from './onboarding.ts';
 
 export interface KiwoomCreds {
   appKey: string;
@@ -145,7 +146,7 @@ export function kiwoomBroker(deps: KiwoomBrokerDeps): Broker<KiwoomCreds> {
     modes: ['mock', 'real'],
     parseCreds: (parts) => {
       const [appKey, secretKey] = parts;
-      if (parts.length !== 2 || !appKey || !secretKey) throw new AuthError(400, KEY_FORMAT_MESSAGE);
+      if (parts.length !== 2 || !appKey || !secretKey) throw new AuthError(400, KIWOOM_ONBOARDING.messages.keyFormat);
       return { appKey, secretKey };
     },
     fingerprint: (creds) => keyFingerprint(creds.appKey),
@@ -155,5 +156,6 @@ export function kiwoomBroker(deps: KiwoomBrokerDeps): Broker<KiwoomCreds> {
     dropUser: (userId) => client.dropUser(userId),
     features: KIWOOM_FEATURES,
     ops,
+    ...KIWOOM_ONBOARDING,
   };
 }

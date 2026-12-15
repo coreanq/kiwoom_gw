@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, type UserPatch } from '../src/store.ts';
 import { FEATURES, type FeatureTable } from '../src/brokers/features.ts';
+import { KIWOOM_ONBOARDING } from '../src/brokers/kiwoom/onboarding.ts';
 import type { Broker } from '../src/brokers/types.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
@@ -27,6 +28,7 @@ function setup(edit: UserPatch) {
     name: '가짜증권',
     shortName: '가짜',
     modes: ['mock', 'real'],
+    ...KIWOOM_ONBOARDING,
     parseCreds: ([key]) => ({ key: key! }),
     fingerprint: (creds) => `fp:${creds.key}`,
     prove: async (user) => {

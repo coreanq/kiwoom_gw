@@ -418,7 +418,7 @@ test('a new address gets a confirm link and an unconfirmed application with the 
   assert.equal(a.state, 'unconfirmed');
   assert.equal(a.mode, 'real');
   assert.deepEqual(a.permissions, ['info', 'buy']);
-  assert.deepEqual(a.consent, { version: NOTICE_VERSION, at: new Date(T0).toISOString() });
+  assert.deepEqual(a.consent, { version: NOTICE_VERSION, at: new Date(T0).toISOString(), broker: 'kiwoom' });
   assert.equal(s.sent[0].subject, '[키움 중계 서버] 신청 확인');
   assert.equal(s.store.peekLink(tokenIn(s.sent[0])!)?.application?.id, a.id);
 });

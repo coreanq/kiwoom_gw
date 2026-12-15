@@ -6,7 +6,7 @@
  * 단일 프로세스 전제: 마지막 await 뒤 한 동기 블록에서 다시 보고 쓴다.
  */
 
-import { AuthError, checkUser, KEY_TAKEN_MESSAGE, NO_TOKEN_MESSAGE } from './auth.ts';
+import { AuthError, checkUser, NO_TOKEN_MESSAGE } from './auth.ts';
 import type { Broker, Brokers } from './brokers/types.ts';
 import type { Store, User } from './store.ts';
 
@@ -27,16 +27,20 @@ export async function ensureBound<C>(d: BindDeps, user: User, broker: Broker<C>,
   await broker.prove(user, creds);
 
   // 마지막 await 뒤: 다시 보고 이 블록에서 쓴다
-  const me = current(store, user.id, tokenHash, fingerprint);
-  if (store.keyHeldByOther(fingerprint, me.id, me.broker)) throw new AuthError(403, KEY_TAKEN_MESSAGE);
-  if (me.keyPin === null) store.updateUser(me.id, { keyPin: fingerprint });
+  const me = current(store, user.id, tokenHash, broker, fingerprint);
+  if (store.keyHeldByOther(fingerprint, me.id, me.broker)) throw new AuthError(403, broker.messages.keyTaken);
+  // 증명하는 사이 사용자의 증권사가 바뀌었으면 이 증권사의 키를 묶지 않는다 (app.ts 가 그 요청을 거절한다)
+  if (me.keyPin === null && me.broker === broker.id) store.updateUser(me.id, { keyPin: fingerprint });
 }
 
-/** await 뒤에 다시: 그 사이 지워졌거나, 토큰이 바뀌었거나, 정지됐거나, 다른 키가 묶였으면 여기서 막는다 */
-function current(store: Store, id: string, tokenHash: string | null, fingerprint: string): User {
+/**
+ * await 뒤에 다시: 그 사이 지워졌거나, 토큰이 바뀌었거나, 정지됐거나, 다른 키가 묶였으면 여기서 막는다.
+ * 토큰을 먼저 본다: 그 사이 토큰이 죽었으면(증권사 바꾸기·재발급) 새 요청과 같은 401 (정지 403 보다 먼저)
+ */
+function current(store: Store, id: string, tokenHash: string | null, broker: Broker<any>, fingerprint: string): User {
   const me = store.getUser(id);
   if (!me) throw new AuthError(401, NO_TOKEN_MESSAGE);
-  checkUser(me, fingerprint);
   if (me.tokenHash !== tokenHash) throw new AuthError(401, NO_TOKEN_MESSAGE);
+  checkUser(me, broker, fingerprint);
   return me;
 }

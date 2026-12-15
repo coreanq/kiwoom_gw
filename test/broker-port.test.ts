@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Store, type BrokerId, type Permission } from '../src/store.ts';
 import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { keyFingerprint } from '../src/brokers/kiwoom/index.ts';
+import { KIWOOM_ONBOARDING } from '../src/brokers/kiwoom/onboarding.ts';
 import { FEATURES, type FeatureTable } from '../src/brokers/features.ts';
 import type { Ops } from '../src/brokers/ops.ts';
 import { BrokerError, type Broker, type Brokers } from '../src/brokers/types.ts';
@@ -28,7 +29,7 @@ function setup(o: { permissions?: Permission[]; broker?: BrokerId; brokers?: (ki
   });
   const user = store.createUser({ name: 'a', mode: 'mock', permissions: o.permissions ?? ['info'], broker: o.broker });
   const { token } = store.redeemInvite(store.createInvite(user.id))!;
-  store.updateUser(user.id, { consent: currentConsent(), keyPin: keyFingerprint(APP_KEY) });
+  store.updateUser(user.id, { consent: { ...currentConsent(), broker: user.broker }, keyPin: keyFingerprint(APP_KEY) });
   const headers = { authorization: `Bearer ${token}.${APP_KEY}.SECRET-1` };
   const get = (path: string) => app.request(path, { headers });
   const post = (path: string, body: unknown) =>
@@ -201,6 +202,7 @@ function scripted(...sends: Send[]) {
   const off = Object.fromEntries(Object.keys(FEATURES).map((f) => [f, false])) as FeatureTable;
   const broker: Broker<{ appKey: string }> = {
     id: 'kiwoom', name: '키움증권', shortName: '키움', modes: ['mock', 'real'],
+    ...KIWOOM_ONBOARDING,
     parseCreds: ([appKey]) => ({ appKey: appKey! }),
     fingerprint: (creds) => keyFingerprint(creds.appKey),
     prove: async () => {},
@@ -303,7 +305,7 @@ test('the session is closed after an accepted order and after a failed one', asy
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), {
     ok: true, outcome: 'accepted', orderNo: '0000001', message: '접수',
-    order: { side: 'buy', code: '005930', qty: 1, type: 'market', price: null, mode: 'mock' }, fill: { status: 'filled' },
+    order: { side: 'buy', code: '005930', qty: 1, type: 'market', price: null, mode: 'mock' }, fill: { status: 'filled' }, broker: 'kiwoom', brokerName: '키움증권',
   });
   assert.equal(s.count.fill, 1);
   assert.equal(s.count.close, 1);
@@ -322,6 +324,7 @@ function tossBroker() {
   const off = Object.fromEntries(Object.keys(FEATURES).map((f) => [f, false])) as FeatureTable;
   const broker: Broker<{ parts: readonly string[] }> = {
     id: 'toss', name: '토스증권', shortName: '토스', modes: ['real'],
+    ...KIWOOM_ONBOARDING,
     parseCreds: (parts) => {
       count.parse += 1;
       parsed.push(parts);
@@ -357,7 +360,7 @@ function tossSetup(mode: 'mock' | 'real', key = 'token.aaa.bbb.42') {
     admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
   });
   const user = store.createUser({ name: 'a', mode, permissions: ['info', 'buy'], broker: 'toss' });
-  store.updateUser(user.id, { consent: currentConsent() });
+  store.updateUser(user.id, { consent: { ...currentConsent(), broker: 'toss' } });
   const parts = key.split('.').slice(1);
   const bind = () => store.updateUser(user.id, { keyPin: t.broker.fingerprint(t.broker.parseCreds(parts)) });
   return { store, app, user, t, bind };
