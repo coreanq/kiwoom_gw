@@ -288,9 +288,9 @@ test('the guide walks the user step by step from the Kiwoom REST API application
   assert.match(text, /QR/);
   assert.match(text, /1단계[\s\S]*2단계[\s\S]*3단계[\s\S]*4단계[\s\S]*5단계[\s\S]*6단계[\s\S]*7단계/, 'numbered steps in order');
   assert.match(text, /### 1단계\. 사용 신청[^\n]*\n[\s\S]*\/apply[\s\S]*### 2단계/, 'step 1 is the application at /apply');
-  assert.ok(text.includes(`${ORIGIN}/kiwoom_gw.py`), 'points the agent at the ready-made client');
+  assert.ok(text.includes(`${ORIGIN}/stock_openapi_gw.py`), 'points the agent at the ready-made client');
   assert.match(text, /직접 짜지/, 'tells the agent not to write its own API code');
-  assert.ok(text.includes('KIWOOM_GW_CREDENTIAL'));
+  assert.ok(text.includes('STOCK_OPENAPI_GW_CREDENTIAL'));
 });
 
 test('the guide follows the invite flow: the invite page makes the combined key, nobody joins it by hand', async () => {
@@ -338,7 +338,7 @@ test('the guide never lets notFound right after an order read as "nothing filled
   assert.doesNotMatch(usage, /notFound[^\n]*체결된 것 없이 끝났다/, 'the lookup may lag; notFound is not proof');
   assert.match(usage, /"notFound"[^\n]*\n?[^\n]*(order-status|fills)[^\n]*다시 확인/, 'notFound means check again');
   assert.match(usage, /notFound[\s\S]{0,200}다시 주문하지 마세요/, 'never reorder on notFound');
-  assert.match(usage, /알 수 없는 명령[^\n]*curl -fsSLO [^\n]*kiwoom_gw\.py/, 'an unknown command means the client is old: fetch it again');
+  assert.match(usage, /알 수 없는 명령[^\n]*curl -fsSLO [^\n]*stock_openapi_gw\.py/, 'an unknown command means the client is old: fetch it again');
   assert.match(usage, /종료 코드:[^\n]*3 접속 실패[^\n]*--confirm[^\n]*다시 보내지/, 'exit 3 on a confirmed order is not a reason to resend');
 });
 
@@ -348,7 +348,7 @@ test('the guide lists the new commands, explains the fill check, and documents t
   const usage = text.split('## 2. 사용')[1].split('\n## ')[0];
   for (const cmd of ['chart 005930', 'orderbook 005930', 'search ', 'profile 005930', 'index 001', 'cash', 'orders', 'fills',
     'order-status ', 'available 005930', 'cancel ', 'modify ', '--type', 'condition-search ']) {
-    assert.ok(usage.includes(`kiwoom_gw.py ${cmd}`) || (cmd === '--type' && usage.includes('--type')), `usage lists ${cmd}`);
+    assert.ok(usage.includes(`stock_openapi_gw.py ${cmd}`) || (cmd === '--type' && usage.includes('--type')), `usage lists ${cmd}`);
   }
   assert.match(usage, /권한 balance, buy, sell 중 하나/, 'says which permission the order history needs');
   for (const s of ['filled', 'partial', 'open', 'unknown', 'notFound']) assert.match(usage, new RegExp(`"${s}"`), `explains fill.status ${s}`);
@@ -385,13 +385,13 @@ test('the combined key page tells the person to paste it into the input the agen
 test('the guide and the invite page give the connector and its secret the same fixed name (Grok Bot: the env var name)', async () => {
   const { store, app, redeem } = setup();
   const guide = await (await app.request('/')).text();
-  assert.match(guide, /커넥터 이름[^\n]*kiwoom-gw/, 'guide fixes the connector name');
-  assert.match(guide, /보안 저장소 항목 이름[^\n]*kiwoom-gw/, 'guide fixes the stored secret name');
+  assert.match(guide, /커넥터 이름[^\n]*stock-openapi-gw/, 'guide fixes the connector name');
+  assert.match(guide, /보안 저장소 항목 이름[^\n]*stock-openapi-gw/, 'guide fixes the stored secret name');
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const reveal = await (await redeem(store.createInvite(u.id))).text();
-  assert.match(reveal, /kiwoom-gw/, 'invite page uses the same name');
-  assert.match(guide, /보안 저장소 항목 이름[^\n]*kiwoom-gw[^\n]*KIWOOM_GW_CREDENTIAL/, 'guide: where the store takes an env var name, KIWOOM_GW_CREDENTIAL');
-  assert.match(reveal, /Grok Bot 은 <code>KIWOOM_GW_CREDENTIAL<\/code>/, 'invite page gives Grok Bot the env var name');
+  assert.match(reveal, /stock-openapi-gw/, 'invite page uses the same name');
+  assert.match(guide, /보안 저장소 항목 이름[^\n]*stock-openapi-gw[^\n]*STOCK_OPENAPI_GW_CREDENTIAL/, 'guide: where the store takes an env var name, STOCK_OPENAPI_GW_CREDENTIAL');
+  assert.match(reveal, /Grok Bot 은 <code>STOCK_OPENAPI_GW_CREDENTIAL<\/code>/, 'invite page gives Grok Bot the env var name');
 });
 
 test('the 간편인증 QR screenshot is served and shown in the guide and on the invite page', async () => {

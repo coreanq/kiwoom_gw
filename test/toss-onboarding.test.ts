@@ -303,7 +303,7 @@ test('a Toss key link with one account gives a combined key of two base64url par
   assert.ok(html.includes('<span class="a">토스 client_id</span>.<span class="s">토스 client_secret</span> (client_id'));
   assert.ok(!html.includes('고른 계좌'));
   assert.ok(html.includes('토스 키가 들어 있는 값입니다.'));
-  assert.ok(html.includes('kiwoom-gw 커넥터로 토스 연결을 도와줘.'));
+  assert.ok(html.includes('stock-openapi-gw 커넥터로 토스 연결을 도와줘.'));
   assert.ok(html.includes(esc('토스증권 WTS 설정 > Open API 메뉴 하단의 허용 IP 관리 에 이 서버 IP 가 들어 있는지 확인합니다.')));
   assert.ok(!s.unused(raw), 'the link is used');
   assert.equal(s.store.getUser(user.id)!.consent!.version, TOSS_NOTICE.version, 'the Toss consent ticked on the page is recorded');

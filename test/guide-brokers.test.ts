@@ -88,12 +88,12 @@ test('the feature table parsed back from the guide equals each registered broker
   }
 });
 
-test('every feature names the kiwoom_gw.py commands that use it, and those commands are in the usage section', () => {
+test('every feature names the stock_openapi_gw.py commands that use it, and those commands are in the usage section', () => {
   assert.deepEqual(Object.keys(FEATURE_COMMANDS), Object.keys(FEATURES));
   const usage = usageOf(both);
   for (const [f, cmds] of Object.entries(FEATURE_COMMANDS)) {
     assert.ok(cmds.length > 0, f);
-    for (const cmd of cmds) assert.ok(usage.includes(`python3 kiwoom_gw.py ${cmd}`), `${f}: usage shows ${cmd}`);
+    for (const cmd of cmds) assert.ok(usage.includes(`python3 stock_openapi_gw.py ${cmd}`), `${f}: usage shows ${cmd}`);
   }
 });
 
@@ -122,7 +122,7 @@ test('a Kiwoom-only server\'s guide never mentions Toss and keeps today\'s title
 test('both guides tell the agent to read features from me and what 501 NOT_SUPPORTED means', () => {
   for (const text of [kiwoomOnlyGuide, both]) {
     const first = rulesOf(text).split('\n- ')[1];
-    assert.match(first, /kiwoom_gw\.py me[^\n]*features/, 'the first rule reads features from me');
+    assert.match(first, /stock_openapi_gw\.py me[^\n]*features/, 'the first rule reads features from me');
     const reference = text.split('## 3. 결과 해석')[1];
     assert.match(reference, /GET \/api\/me\n→ [^\n]*"broker"[^\n]*"brokerName"[^\n]*"features"/, 'me returns broker, brokerName, features');
     assert.match(reference, /미리보기와 결과[^\n]*"broker"[^\n]*"brokerName"/, 'order previews and results carry broker and brokerName');
@@ -174,7 +174,7 @@ test('the connect flow follows spec 5.8: stored key → me → done; no key → 
     return i;
   };
   const stored = at('저장된 통합 키');
-  const me = at('kiwoom_gw.py me', stored);
+  const me = at('stock_openapi_gw.py me', stored);
   const done = at('끝입니다', me);
   const which = at('"어느 증권사를 연결할까요? 키움증권, 토스증권"', done);
   const link = at('"메일로 받은 링크가 있나요?"', which);
@@ -219,7 +219,7 @@ test('each broker has a preparation part: account, where the key comes from, ser
 
 /** 사용법에서 그 명령의 첫 줄 번호 (명령 뒤가 공백이나 줄 끝: sector 가 sectors 줄에 걸리지 않게) */
 const commandLine = (lines: string[], cmd: string) =>
-  lines.findIndex((l) => l === `python3 kiwoom_gw.py ${cmd}` || l.startsWith(`python3 kiwoom_gw.py ${cmd} `));
+  lines.findIndex((l) => l === `python3 stock_openapi_gw.py ${cmd}` || l.startsWith(`python3 stock_openapi_gw.py ${cmd} `));
 
 test('Kiwoom-only passages are labelled 키움증권 when Toss is on the server', () => {
   const lines = usageOf(both).split('\n');
@@ -285,7 +285,7 @@ test('the Toss high-value flow: refused first (422, nothing accepted), the amoun
   const rule = rulesOf(both).split('\n- ').find((r) => r.includes('--confirm-high-value'));
   assert.ok(rule, 'the rules name the flag');
   assert.match(rule!, /금액을 확인받았을 때만/);
-  assert.match(usageOf(both), /python3 kiwoom_gw\.py buy [^\n]*--confirm-high-value/, 'the usage shows the flag');
+  assert.match(usageOf(both), /python3 stock_openapi_gw\.py buy [^\n]*--confirm-high-value/, 'the usage shows the flag');
 });
 
 test('Toss cancel is whole-order only, modify only while unfilled; both answer a new order number and the guide says which number to check', () => {
@@ -304,8 +304,8 @@ test('Toss cancel is whole-order only, modify only while unfilled; both answer a
   assert.match(s, /원래 주문번호로 order-status 를 다시 보고 그 결과로만 판단하세요/);
   assert.doesNotMatch(s, /이전 상태로 돌아가 있으니/);
   const usage = usageOf(both);
-  assert.match(usage.split('\n').find((l) => l.startsWith('python3 kiwoom_gw.py cancel'))!, /토스증권[^\n]*남은 수량 전부만/);
-  assert.match(usage.split('\n').find((l) => l.startsWith('python3 kiwoom_gw.py modify'))!, /토스증권[^\n]*체결이 없는 주문만[^\n]*정정 후 주문 수량/);
+  assert.match(usage.split('\n').find((l) => l.startsWith('python3 stock_openapi_gw.py cancel'))!, /토스증권[^\n]*남은 수량 전부만/);
+  assert.match(usage.split('\n').find((l) => l.startsWith('python3 stock_openapi_gw.py modify'))!, /토스증권[^\n]*체결이 없는 주문만[^\n]*정정 후 주문 수량/);
 });
 
 test('order status words: canceled, rejected, replaced, partial that ended, brokerStatus', () => {
@@ -353,7 +353,7 @@ test('switching broker: ask the operator; first say old orders stay live at the 
 test('wanting both brokers: a separate mail address and account; this agent holds one combined key', () => {
   const rule = rulesOf(both).split('\n- ').find((r) => r.startsWith('두 증권사를 함께 쓰고 싶다고 하면'));
   assert.ok(rule);
-  for (const re of [/계정 하나로는 한 번에 증권사 하나만/, /다른 메일 주소로 따로 신청/, /통합 키\(kiwoom-gw\) 하나만/, /다른 에이전트/]) assert.match(rule!, re, String(re));
+  for (const re of [/계정 하나로는 한 번에 증권사 하나만/, /다른 메일 주소로 따로 신청/, /통합 키\(stock-openapi-gw\) 하나만/, /다른 에이전트/]) assert.match(rule!, re, String(re));
 });
 
 test('the Toss values the relay returns as null or with another meaning are each named, never given a value', () => {
@@ -416,10 +416,10 @@ test('the two-broker guide keeps the section order and the 502/504 rule in one l
 test('the 2026-12-15 additions list every client change as a re-download item and the server-side changes as not needing one', () => {
   for (const text of [kiwoomOnlyGuide, both]) {
     const s = sectionOf(text, '최근 추가 (2026-12-15)');
-    const [download, server] = s.split('서버가 하는 일이라 kiwoom_gw.py 를 다시 받지 않아도 되는 것');
+    const [download, server] = s.split('서버가 하는 일이라 stock_openapi_gw.py 를 다시 받지 않아도 되는 것');
     assert.ok(server, 'two lists');
     assert.match(download, /다시 받아야/);
-    assert.match(download, /curl -fsSLO https:\/\/gw\.test\/kiwoom_gw\.py/);
+    assert.match(download, /curl -fsSLO https:\/\/gw\.test\/stock_openapi_gw\.py/);
     for (const re of [/--confirm-high-value/, /buy, sell, modify/, /NOT_SUPPORTED[^\n]*종료 코드 1/, /다시 받기 전의 클라이언트는[^\n]*종료 코드 3/, /도움말/]) {
       assert.match(download, re, String(re));
     }
@@ -510,4 +510,38 @@ test('the server serves the guide of its registered brokers at / and /guide', as
       assert.equal(await (await app.request(path)).text(), guideText(ORIGIN, brokers), `${Object.keys(brokers).join('+')} ${path}`);
     }
   }
+});
+
+// ── 답을 못 받은 주문, 혼자 도는 실행, 채팅에 올라온 키 ─────────
+
+test('both guides put the lost-answer rule, the unattended-run rule and the pasted-key rule among the rules the AI keeps', () => {
+  for (const [name, text] of [['kiwoom-only', kiwoomOnlyGuide], ['both', both]] as const) {
+    const rules = rulesOf(text);
+    assert.match(rules, /--confirm 으로 보낸 명령의 답을 받지 못했으면 접수 여부를 모르는 것입니다[\s\S]*도구가 시간 제한으로 명령을 끊어[\s\S]*절대 다시 보내지 마세요[\s\S]*1~2분 뒤 한 번 더[\s\S]*--wait 를 그보다 짧게/, `${name}: the lost-answer rule`);
+    assert.match(rules, /예약 기능으로 사용자 없이 도는 실행\(브리핑 등\)에서는 조회만 하고, --confirm 을 붙인 명령은 절대 보내지 마세요/, `${name}: the unattended-run rule`);
+    assert.match(rules, /채팅에 붙여 넣었으면 그 값을 쓰지도 저장하지도 마세요[\s\S]*https:\/\/gw\.test\/recover 에서 다시 받고[\s\S]*키 묶음 해제/, `${name}: the pasted-key rule`);
+    assert.match(rules, /운영자에게 문의하라고 안내할 때는 https:\/\/gw\.test\/privacy 에 있는 문의처/, `${name}: where the operator's contact is`);
+    assert.match(rules, /파일이 없으면 me 를 부르기 전에 다시 받습니다 \(curl -fsSLO https:\/\/gw\.test\/stock_openapi_gw\.py\)/, `${name}: fetch the client first`);
+  }
+  assert.ok(!rulesOf(kiwoomOnlyGuide).includes('토스'), 'the Kiwoom-only rules still do not mention Toss');
+  assert.match(rulesOf(both), /토스증권은 balance 의 sellableQty 가 null 이니, 팔 수 있는 수량은 available 종목코드 sell 가격 의 orderableQty/);
+});
+
+test('both guides have a briefing section that only reads, and the two-broker guide says which parts Kiwoom alone gives', () => {
+  for (const [name, text] of [['kiwoom-only', kiwoomOnlyGuide], ['both', both]] as const) {
+    const briefing = subOf(usageOf(text), '브리핑 (예약 기능이 있는 에이전트)');
+    assert.match(briefing, /한국 시간으로 확인받고[^\n]*관심 종목은 사용자에게 물어/, `${name}: time zone and watchlist come from the user`);
+    assert.match(briefing, /조회만 합니다\. --confirm 을 붙인 명령\(매수, 매도, 취소, 정정, 예약주문\)은 절대 보내지 마세요/, `${name}: reads only`);
+    assert.match(briefing, /index 001, index 101[^\n]*stock 종목코드, balance[^\n]*orders/, `${name}: the usual lookups`);
+    assert.match(briefing, /지난 브리핑의 값이나 짐작한 값으로 채우지 마세요/, `${name}: no stale or guessed values`);
+  }
+  assert.ok(!subOf(usageOf(kiwoomOnlyGuide), '브리핑 (예약 기능이 있는 에이전트)').includes('토스'));
+  assert.match(subOf(usageOf(both), '브리핑 (예약 기능이 있는 에이전트)'), /features 가 true 인 것만[^\n]*키움증권 사용자만 됩니다[^\n]*토스증권 사용자의 브리핑에는 넣지 말고/);
+});
+
+test('the Toss order section allows a resend after 409 only when the request before it was rejected with nothing accepted', () => {
+  const tossOrders = subOf(usageOf(both), '토스증권 주문 (토스증권 사용자)');
+  assert.match(tossOrders, /앞 요청이 422 로 거절되어 접수된 것이 없을 때에만, 10초 넘게 기다렸다가 한 번만 다시 보내세요/);
+  assert.match(tossOrders, /그 밖의 409 는 앞 주문이 들어갔는지부터 확인합니다/);
+  assert.match(both, /"unknown": 확인하다 오류가 남 \(error\)\. 주문 자체는 접수된 것입니다\. 위 outcome 의 "unknown"\(접수 여부를 모름\)과 다른 뜻입니다\./);
 });

@@ -101,7 +101,7 @@ VM 폴더:
 1. Zero Trust 에서 Access 애플리케이션(Self-hosted)을 만듭니다.
    - 도메인 `kiwoom-gw.<도메인>`, 경로 `admin`
    - 정책: Allow, 포함 조건 = 운영자 이메일
-   - **루트 `/`, `/api`, `/l`, `/invite`, `/guide`, `/kiwoom_gw.py`, `/img`, `/health`, `/apply`, `/recover`, `/privacy` 는 Access 에 넣지 않습니다** (AI 에이전트와 신청자·초대받은 사람이 로그인 없이 써야 함)
+   - **루트 `/`, `/api`, `/l`, `/invite`, `/guide`, `/stock_openapi_gw.py`, `/img`, `/health`, `/apply`, `/recover`, `/privacy` 는 Access 에 넣지 않습니다** (AI 에이전트와 신청자·초대받은 사람이 로그인 없이 써야 함)
 2. VM 의 설정 파일에 값을 넣고 다시 시작합니다.
    ```bash
    bash ~/kiwoom_vm.sh
@@ -229,7 +229,7 @@ unset GW_TOKEN KIWOOM_APP_KEY KIWOOM_SECRET_KEY
 - 키는 초대 화면에만 넣고 채팅이나 이 문서에 적지 않습니다. 나온 통합 키는 AI 에이전트의 보안 입력 화면에 넣습니다.
 - **토스증권에는 모의투자가 없어 아래 주문은 실제 돈으로 나갑니다.** 미리보기를 보고 승인한 것만 나갑니다.
 
-통합 키를 넣은 에이전트에게 아래를 차례로 실행하게 합니다 (`python3 kiwoom_gw.py <명령>`).
+통합 키를 넣은 에이전트에게 아래를 차례로 실행하게 합니다 (`python3 stock_openapi_gw.py <명령>`).
 1. `me`: brokerName 이 토스증권, mode 가 real 이고 accounts 에 계좌번호가 나오는지 봅니다.
 2. `stock 005930`: 시세가 나오는지 봅니다.
 3. `balance`: 잔고가 나오는지 봅니다.

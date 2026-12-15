@@ -1,7 +1,7 @@
 /**
  * HTTP 라우팅
  *  /api/*    AI 에이전트(Muse, Grok Bot 등)가 부르는 곳 (Bearer 접속토큰.앱키.시크릿 한 값)
- *  /kiwoom_gw.py  에이전트가 그대로 내려받아 쓰는 파이썬 클라이언트
+ *  /stock_openapi_gw.py  에이전트가 그대로 내려받아 쓰는 파이썬 클라이언트
  *  /admin/*  운영자 관리 페이지 (Cloudflare Access 로그인 필수, 없으면 닫힘)
  *  /apply, /apply/sent, /recover, /privacy  공개 신청 (apply.ts)
  *  /l/*, /invite/*  메일·운영자가 준 일회용 링크 (links.ts)
@@ -175,7 +175,7 @@ export function createApp(deps: Deps) {
   app.get('/', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
   app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
   // 에이전트가 호출 코드를 직접 짜지 않도록 미리 만든 클라이언트
-  app.get('/kiwoom_gw.py', (c) => c.text(clientScript(deps.site.publicOrigin)));
+  app.get('/stock_openapi_gw.py', (c) => c.text(clientScript(deps.site.publicOrigin)));
   // 가이드·초대 화면의 화면 캡처 (에이전트가 사용자에게 보여 줄 수 있음)
   app.get('/img/:name', (c) => {
     const name = c.req.param('name');

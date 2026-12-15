@@ -421,7 +421,7 @@ ${texts.keyLayout(account)}
 <li><strong>통합 키를 에이전트에 열려 있는 통합 키 입력 화면에 그대로 붙여 넣습니다.</strong>
 <p>채팅창이 아니라 보안 저장소 입력 화면입니다 (Muse 는 보안 저장소 입력 화면, Grok Bot 은 보안 비밀 카드). 입력 화면이 보이지 않으면 에이전트에게 이렇게 말하세요. 에이전트가 입력 화면을 띄웁니다.</p>
 <blockquote>"${esc(origin)} 의 사용법을 읽고 ${CONNECTOR_NAME} 커넥터로 ${esc(broker.shortName)} 연결을 도와줘."</blockquote>
-<dl class="fields"><dt>항목 이름</dt><dd><code>${CONNECTOR_NAME}</code> (Muse 에서는 "Kiwoom Gw" 처럼 보일 수 있음. Grok Bot 은 <code>${CREDENTIAL_ENV}</code>)</dd>
+<dl class="fields"><dt>항목 이름</dt><dd><code>${CONNECTOR_NAME}</code> (Muse 에서는 "Stock Openapi Gw" 처럼 보일 수 있음. Grok Bot 은 <code>${CREDENTIAL_ENV}</code>)</dd>
 <dt>주소</dt><dd><code>${esc(origin)}/api</code></dd>
 <dt>값</dt><dd>위의 통합 키</dd></dl>
 <p class="note">예전에 따로 넣어 둔 값이 있으면 지우고 하나만 남기세요.</p></li>

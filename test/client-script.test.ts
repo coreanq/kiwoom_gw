@@ -35,9 +35,9 @@ function setup() {
   return { dir, app, fake, token };
 }
 
-test('the ready-made client is served at /kiwoom_gw.py with every function the agent needs', async () => {
+test('the ready-made client is served at /stock_openapi_gw.py with every function the agent needs', async () => {
   const { app } = setup();
-  const r = await app.request('/kiwoom_gw.py');
+  const r = await app.request('/stock_openapi_gw.py');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type') ?? '', /text\/plain.*utf-8/i);
   const py = await r.text();
@@ -45,7 +45,7 @@ test('the ready-made client is served at /kiwoom_gw.py with every function the a
   for (const fn of ['me', 'stock', 'balance', 'buy', 'sell', 'conditions', 'condition_search']) {
     assert.match(py, new RegExp(`^def ${fn}\\(`, 'm'), `defines ${fn}()`);
   }
-  assert.ok(py.includes('KIWOOM_GW_CREDENTIAL'), 'reads the one combined secret from the environment');
+  assert.ok(py.includes('STOCK_OPENAPI_GW_CREDENTIAL'), 'reads the one combined secret from the environment');
   assert.ok(!py.includes('Muse 용') && !py.includes('Muse 보안 저장소'), 'not written for Muse alone');
   assert.ok(!/x-kiwoom/i.test(py), 'sends no separate Kiwoom headers');
   assert.ok(!py.includes('203.0.113.10'), 'does not carry the server IP');
@@ -65,19 +65,19 @@ function findPython(): string | null {
 
 const python = findPython();
 
-/** 서버를 띄우고, 그 주소를 가리키게 고친 kiwoom_gw.py 를 파이썬으로 실행하는 run() 을 준다 */
+/** 서버를 띄우고, 그 주소를 가리키게 고친 stock_openapi_gw.py 를 파이썬으로 실행하는 run() 을 준다 */
 async function startClient(app: { fetch: (req: Request) => Response | Promise<Response>; request: (path: string) => Response | Promise<Response> }, dir: string) {
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
   await new Promise((resolve) => server.once('listening', resolve));
   const port = (server.address() as AddressInfo).port;
-  const py = (await (await app.request('/kiwoom_gw.py')).text()).replace(`BASE = "${ORIGIN}/api"`, `BASE = "http://127.0.0.1:${port}/api"`);
-  const file = join(dir, 'kiwoom_gw.py');
+  const py = (await (await app.request('/stock_openapi_gw.py')).text()).replace(`BASE = "${ORIGIN}/api"`, `BASE = "http://127.0.0.1:${port}/api"`);
+  const file = join(dir, 'stock_openapi_gw.py');
   writeFileSync(file, py);
   const run = (args: string[], credential?: string) =>
     new Promise<{ code: number; out: string; err: string }>((resolve) => {
       const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8' };
-      delete env.KIWOOM_GW_CREDENTIAL;
-      if (credential !== undefined) env.KIWOOM_GW_CREDENTIAL = credential;
+      delete env.STOCK_OPENAPI_GW_CREDENTIAL;
+      if (credential !== undefined) env.STOCK_OPENAPI_GW_CREDENTIAL = credential;
       execFile(python!, [file, ...args], { env }, (e, out, err) =>
         resolve({ code: e ? Number((e as { code?: number }).code ?? 1) : 0, out: String(out), err: String(err) }));
     });
@@ -100,7 +100,7 @@ test('the client works end to end against the server (one combined secret, order
 
     const missing = await run(['me']);
     assert.equal(missing.code, 2);
-    assert.match(missing.err, /KIWOOM_GW_CREDENTIAL/);
+    assert.match(missing.err, /STOCK_OPENAPI_GW_CREDENTIAL/);
 
     const wrong = await run(['me'], 'kgw_wrong.APPKEY-1.SECRET-1');
     assert.equal(wrong.code, 1);
@@ -131,16 +131,16 @@ test('a confirmed order that loses the connection warns that it may have gone th
 
 test('the client has a function for every new feature', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
   for (const fn of ['chart', 'orderbook', 'search_stocks', 'profile', 'index', 'index_chart', 'cash', 'open_orders', 'fills', 'order_status',
     'available', 'cancel', 'modify', 'condition_search']) {
     assert.match(py, new RegExp(`^def ${fn}\\(`, 'm'), `defines ${fn}()`);
   }
   for (const cmd of ['chart ', 'orderbook ', 'search ', 'profile ', 'index ', 'cash ', 'orders ', 'fills ', 'order-status ', 'available ',
     'cancel ', 'modify ', 'condition-search ']) {
-    assert.ok(py.includes(`python3 kiwoom_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
+    assert.ok(py.includes(`python3 stock_openapi_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
   }
-  assert.match(py, /python3 kiwoom_gw\.py buy [^\n]*--type/, 'usage shows --type for buy');
+  assert.match(py, /python3 stock_openapi_gw\.py buy [^\n]*--type/, 'usage shows --type for buy');
 });
 
 test('the client runs the new commands; cancel stays a preview until --confirm; search 0 points to condition-search', { skip: python ? false : 'python not installed' }, async () => {
@@ -186,7 +186,7 @@ test('the client runs the new commands; cancel stays a preview until --confirm; 
 
 test('the client has a function and a usage line for every added command', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
   for (const fn of ['investors', 'investors_total', 'market_investors', 'strength', 'after_hours', 'short', 'credit', 'rank', 'themes', 'theme',
     'sectors', 'sector', 'sector_investors', 'etf', 'etf_list', 'news', 'news_detail', 'history', 'pnl', 'pnl_today', 'journal', 'reserved',
     'reserve_buy', 'reserve_sell', 'reserve_cancel', 'probe']) {
@@ -195,14 +195,14 @@ test('the client has a function and a usage line for every added command', async
   for (const cmd of ['investors ', 'investors-total ', 'market-investors', 'strength ', 'after-hours ', 'short ', 'credit ', 'rank ', 'themes',
     'theme ', 'sectors', 'sector ', 'sector-investors', 'etf ', 'etf list', 'news', 'news-detail ', 'history ', 'fills --date', 'pnl ',
     'pnl-today ', 'journal', 'reserved', 'reserve-buy ', 'reserve-sell ', 'reserve-cancel ', 'probe']) {
-    assert.ok(py.includes(`python3 kiwoom_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
+    assert.ok(py.includes(`python3 stock_openapi_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
   }
   assert.ok(!py.includes('`'), 'no backticks in the Python source');
 });
 
 test('the client describes reserved as today\'s registrations and the reservation timing as Kiwoom takes it', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
   assert.match(py, /reserved \[주문일\][^\n]*오늘 등록한 예약/, 'usage line');
   assert.match(py, /def reserved\([^\n]*\n\s+"""[^\n]*오늘 등록한 예약/, 'docstring');
   assert.match(py, /def reserve_buy\([\s\S]*?07:30 전에 넣으면 그날 아침/, 'reserve_buy docstring');
@@ -403,8 +403,8 @@ test('buy and sell --confirm wait for the fill by default; --wait 0 keeps the qu
 
 test('the client documents --wait and the fill source', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
-  assert.match(py, /python3 kiwoom_gw\.py buy [^\n]*--confirm[^\n]*--wait/, 'usage shows --wait');
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
+  assert.match(py, /python3 stock_openapi_gw\.py buy [^\n]*--confirm[^\n]*--wait/, 'usage shows --wait');
   assert.match(py, /def buy\([^)]*wait=20/, 'buy() waits 20 seconds by default');
   assert.match(py, /def sell\([^)]*wait=20/, 'sell() waits 20 seconds by default');
   assert.match(py, /def buy\([\s\S]*?rejected/, 'buy() docstring names rejected');
@@ -454,8 +454,8 @@ test('the client prints the notice field to stderr once per run, and not when th
     assert.equal(r.err.trim(), NOTICE_TEXT);
     // 한 번 실행 안에서 여러 번 불러도 한 번만
     const twice = await new Promise<{ err: string }>((resolve) => {
-      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', KIWOOM_GW_CREDENTIAL: old.cred };
-      execFile(python!, ['-c', 'import kiwoom_gw; kiwoom_gw.me(); kiwoom_gw.me(); kiwoom_gw.stock("005930")'], { env, cwd: old.dir }, (_e, _out, err) => resolve({ err: String(err) }));
+      const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', STOCK_OPENAPI_GW_CREDENTIAL: old.cred };
+      execFile(python!, ['-c', 'import stock_openapi_gw; stock_openapi_gw.me(); stock_openapi_gw.me(); stock_openapi_gw.stock("005930")'], { env, cwd: old.dir }, (_e, _out, err) => resolve({ err: String(err) }));
     });
     assert.equal(twice.err.split(NOTICE_TEXT).length - 1, 1, 'printed once for three calls');
   } finally {
@@ -513,7 +513,7 @@ test('the client sends confirmHighValue only with --confirm-high-value, on buy, 
 
 test('the client functions take confirm_high_value on buy, sell and modify', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
   for (const fn of ['buy', 'sell', 'modify']) assert.match(py, new RegExp(`^def ${fn}\\([^)]*confirm_high_value=False\\)`, 'm'), fn);
   assert.match(py, /if confirm_high_value:\n\s+body\["confirmHighValue"\] = True/);
 });
@@ -628,11 +628,11 @@ test('a confirmed Toss cancel prints both the new order number and the original 
 
 test('the help names the service 중계 서버, shows broker and features for me, lists --confirm-high-value, and labels exactly the commands Toss lacks', async () => {
   const { app } = setup();
-  const py = await (await app.request('/kiwoom_gw.py')).text();
+  const py = await (await app.request('/stock_openapi_gw.py')).text();
   const help = py.split('"""')[1];
   assert.match(help.split('\n')[0], /^중계 서버 클라이언트/);
-  assert.match(help, /python3 kiwoom_gw\.py me +[^\n]*증권사[^\n]*되는 기능/);
-  assert.match(help, /python3 kiwoom_gw\.py buy [^\n]*--confirm-high-value/);
+  assert.match(help, /python3 stock_openapi_gw\.py me +[^\n]*증권사[^\n]*되는 기능/);
+  assert.match(help, /python3 stock_openapi_gw\.py buy [^\n]*--confirm-high-value/);
   assert.match(help, /--confirm-high-value[\s\S]*buy, sell, modify/);
   assert.match(help, /NOT_SUPPORTED[^\n]*1/, 'the exit codes name NOT_SUPPORTED');
   const toss = tossBroker({ client: new TossClient({ rest: 'https://toss.invalid' }) });
@@ -641,8 +641,8 @@ test('the help names the service 중계 서버, shows broker and features for me
   const lines = help.split('\n');
   let labelled = 0;
   lines.forEach((line, i) => {
-    if (!line.startsWith('  python3 kiwoom_gw.py ') || line.startsWith('  python3 kiwoom_gw.py me ')) return;
-    const rest = line.slice('  python3 kiwoom_gw.py '.length);
+    if (!line.startsWith('  python3 stock_openapi_gw.py ') || line.startsWith('  python3 stock_openapi_gw.py me ')) return;
+    const rest = line.slice('  python3 stock_openapi_gw.py '.length);
     const hit = commands.find(({ c }) => rest === c || rest.startsWith(`${c} `));
     assert.ok(hit, `a feature for: ${line}`);
     let entry = line;

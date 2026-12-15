@@ -10,10 +10,10 @@ import { BROKER_IDS } from './store.ts';
 export const KIWOOM_PORTAL = 'https://openapi.kiwoom.com/simpleAuthLoginView';
 
 /** 커넥터와 보안 저장소 항목에 붙이는 이름 (가이드·초대 화면·사용자 모두 같은 이름을 쓴다). 환경 변수 이름으로 저장하는 곳은 CREDENTIAL_ENV */
-export const CONNECTOR_NAME = 'kiwoom-gw';
+export const CONNECTOR_NAME = 'stock-openapi-gw';
 
-/** kiwoom_gw.py 가 통합 키를 읽는 환경 변수. Grok Bot 처럼 비밀을 환경 변수 이름으로 저장하는 곳은 이 이름으로 받는다 */
-export const CREDENTIAL_ENV = 'KIWOOM_GW_CREDENTIAL';
+/** stock_openapi_gw.py 가 통합 키를 읽는 환경 변수. Grok Bot 처럼 비밀을 환경 변수 이름으로 저장하는 곳은 이 이름으로 받는다 */
+export const CREDENTIAL_ENV = 'STOCK_OPENAPI_GW_CREDENTIAL';
 
 /** 영웅문S# 간편인증 화면 캡처. AI 에이전트가 사용자에게 보여 줄 수 있게 공개한다 */
 /** 일반 모드: 오른쪽 아래 "QR 간편인증" 버튼 */
@@ -21,7 +21,7 @@ export const QR_IMAGE_NORMAL_PATH = '/img/kiwoom-simple-auth-qr-normal.jpg';
 /** 간편 모드: 오른쪽 위 QR 코드 아이콘 */
 export const QR_IMAGE_PATH = '/img/kiwoom-simple-auth-qr.png';
 
-/** 기능 → 그 기능을 쓰는 kiwoom_gw.py 명령 ("증권사별로 되는 기능" 표의 명령 칸, kiwoom_gw.py 도움말 표시의 테스트) */
+/** 기능 → 그 기능을 쓰는 stock_openapi_gw.py 명령 ("증권사별로 되는 기능" 표의 명령 칸, stock_openapi_gw.py 도움말 표시의 테스트) */
 export const FEATURE_COMMANDS: Record<Feature, readonly string[]> = {
   search: ['search'], stock: ['stock'], chart: ['chart'], orderbook: ['orderbook'], profile: ['profile'],
   index: ['index 001'], 'index-chart': ['index 001 day'],
@@ -122,10 +122,10 @@ ${kt('AI 에이전트(Muse, Grok Bot 등)가 키움증권 시세 조회와 주�
 통합 키에는 ${kt('키움 앱 키와 시크릿 키', `증권사의 키(${keys})`)}가 들어 있습니다. 아래 세 가지를 모두 갖춘 에이전트에서만 쓰세요.
 1. 비밀 값을 채팅이 아닌 가려진 입력 화면으로 받는다.
 2. 받은 값을 AI 모델에게 보여 주지 않고 보안 저장소에 둔다.
-3. 저장한 값을 kiwoom_gw.py 를 실행할 때 환경 변수 ${CREDENTIAL_ENV} 로 넘길 수 있다.
+3. 저장한 값을 stock_openapi_gw.py 를 실행할 때 환경 변수 ${CREDENTIAL_ENV} 로 넘길 수 있다.
 이 문서에서 "보안 저장소 입력 화면" 은 에이전트마다 다른 이 가려진 입력 화면을 말합니다.
 
-- Muse (Meta): 보안 저장소(secure credential storage) 입력 화면으로 받습니다. 항목 이름은 ${CONNECTOR_NAME}, ${host} 전용으로 받고, 화면에는 "Kiwoom Gw" 처럼 보일 수 있습니다. 실행할 때 ${CREDENTIAL_ENV} 로 넘깁니다.
+- Muse (Meta): 보안 저장소(secure credential storage) 입력 화면으로 받습니다. 항목 이름은 ${CONNECTOR_NAME}, ${host} 전용으로 받고, 화면에는 "Stock Openapi Gw" 처럼 보일 수 있습니다. 실행할 때 ${CREDENTIAL_ENV} 로 넘깁니다.
 - Grok Bot (xAI): 보안 비밀 카드(secure secret card)로 받습니다. 이름은 ${CREDENTIAL_ENV} 로 정합니다 (제3자 문서에 따르면 저장한 비밀은 그 이름의 환경 변수로 Bot 의 셸에 들어갑니다. xAI 문서에는 아직 나와 있지 않습니다). 비밀을 저장하기 전에 시작한 대화는 그 값을 못 볼 수 있으니, 저장한 뒤 값이 없다고 나오면 새 대화를 시작합니다. 같은 계정의 모든 Bot 과 셸이 이 값을 함께 쓰니, 이 값을 쓰면 안 되는 Bot 이 있는 계정에는 넣지 마세요.
 - 그 밖의 에이전트: 위 세 가지를 갖추었으면 같은 방식으로 쓸 수 있습니다. 항목 이름은 ${CONNECTOR_NAME} (환경 변수 이름으로 저장하는 곳이면 ${CREDENTIAL_ENV}) 로 합니다.
 - 피클(Pickle): 권장하지 않습니다. 2026-12-13 공개 도움말 기준으로 피클의 Vault 는 웹사이트 로그인과 카드만 저장해 그 사이트의 입력칸에 채우고, API 키를 채팅 밖에서 받아 스크립트에 넘기는 기능은 도움말에 나와 있지 않습니다. 이 중계 서버에는 웹 로그인 화면이 없어 Vault 로는 통합 키를 쓸 수 없으니, 쓰려면 채팅에 키를 넣어야 합니다.
@@ -134,11 +134,11 @@ ${kt('AI 에이전트(Muse, Grok Bot 등)가 키움증권 시세 조회와 주�
 
 ## AI 가 지킬 것
 
-${kt(`- 먼저 할 일: 사용자의 첫 요청을 처리하기 전에 먼저 GET /api/me (python3 kiwoom_gw.py me) 를 실행해 권한과 모의/실전 여부, 되는 기능(features)을 확인하세요.
+${kt(`- 먼저 할 일: 사용자의 첫 요청을 처리하기 전에 먼저 GET /api/me (python3 stock_openapi_gw.py me) 를 실행해 권한과 모의/실전 여부, 되는 기능(features)을 확인하세요.
   ${CONNECTOR_NAME} 자격 증명이 없거나(종료 코드 2) 401 이나 400 이 오면, 다른 조회나 주문을 하기 전에 먼저 사용자에게 "메일로 받은 링크가 있나요?" 라고 물으세요.
   링크가 있다고 하면 바로 보안 저장소 입력 화면을 띄워 통합 키를 받으세요 (사용자가 링크로 통합 키를 만드는 동안 열어 둡니다).
   없으면 ${origin}/apply 주소만 알려 주고 사용자가 직접 신청하게 하세요. 통합 키나 링크를 잃었다면 ${origin}/recover 를 알려 주세요.`,
-`- 먼저 할 일: 사용자의 첫 요청을 처리하기 전에 먼저 저장된 통합 키(${CONNECTOR_NAME})가 있는지 보세요. 있으면 GET /api/me (python3 kiwoom_gw.py me) 를 실행해 증권사(brokerName), 모의/실전(mode), 권한, 계좌, 되는 기능(features)을 확인하세요. 성공하면 연결은 끝입니다.
+`- 먼저 할 일: 사용자의 첫 요청을 처리하기 전에 먼저 저장된 통합 키(${CONNECTOR_NAME})가 있는지 보세요. 있으면 GET /api/me (python3 stock_openapi_gw.py me) 를 실행해 증권사(brokerName), 모의/실전(mode), 권한, 계좌, 되는 기능(features)을 확인하세요. 성공하면 연결은 끝입니다.
   저장된 통합 키가 있는 사용자에게는 어느 증권사인지 묻지 마세요 (me 가 알려 줍니다).
   ${CONNECTOR_NAME} 자격 증명이 없으면(종료 코드 2), 다른 조회나 주문을 하기 전에 먼저 사용자에게 ${which} 라고 묻고 사용자가 고른 증권사로 진행하세요. 증권사를 추측하지 마세요.
   그다음 사용자에게 "메일로 받은 링크가 있나요?" 라고 물으세요.
@@ -162,16 +162,21 @@ ${kt('- 사용자에게 이 서버를 말할 때는 "키움 중계 서버" 또�
   `- 사용자에게 이 서버를 말할 때는 "중계 서버" 라고 하고, 사용자의 증권사를 안 뒤에는 ${list.map((b) => `"${b.shortName} 중계 서버"`).join(' 또는 ')} 라고 해도 됩니다. relay, 릴레이 같은 말은 쓰지 마세요.`)}
 - 커넥터를 만드는 플랫폼(Muse 등)이면 커넥터 이름은 반드시 ${CONNECTOR_NAME} 로 하세요. 다른 이름을 짓지 마세요.
 - 보안 저장소 항목 이름도 ${CONNECTOR_NAME} 로 하세요 (환경 변수 이름으로 저장하는 플랫폼, 예를 들어 Grok Bot 은 ${CREDENTIAL_ENV}). 사용자에게 값을 받을 때 이 이름을 그대로 보여 주세요.
-- API 호출 코드를 직접 짜지 마세요. ${origin}/kiwoom_gw.py 를 내려받아 고치지 말고 그대로 쓰세요.
+- API 호출 코드를 직접 짜지 마세요. ${origin}/stock_openapi_gw.py 를 내려받아 고치지 말고 그대로 쓰세요.
+  새 대화나 새 실행 환경이라 파일이 없으면 me 를 부르기 전에 다시 받습니다 (curl -fsSLO ${origin}/stock_openapi_gw.py).
 - 비밀 값은 "통합 키" 하나뿐입니다. 사용자가 초대 화면에서 만든 값이고,
 ${kt(`  형식은 <접속 토큰>.<키움 앱 키>.<키움 시크릿 키> 입니다.
   사용자에게 세 값을 직접 이어 붙이게 하지 말고, 초대 화면에 나온 통합 키를 그대로 넣게 하세요.`,
 `  형식은 키움증권이면 <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>, 토스증권이면 <접속 토큰>.<client_id>.<client_secret> 입니다 (토스증권은 client_id, client_secret 을 base64url 로 바꾼 값이고, 계좌를 골랐으면 끝에 .<계좌> 가 붙습니다).
   사용자에게 값을 직접 이어 붙이게 하지 말고, 초대 화면에 나온 통합 키를 그대로 넣게 하세요.`)}
 - 통합 키는 플랫폼의 보안 저장소에 받고 (${host} 전용으로 정할 수 있으면 그렇게 합니다),
-  kiwoom_gw.py 를 실행할 때 환경 변수 ${CREDENTIAL_ENV} 로 넘기세요.
+  stock_openapi_gw.py 를 실행할 때 환경 변수 ${CREDENTIAL_ENV} 로 넘기세요.
 - 사용자에게 통합 키나 ${kt('키움 키', '증권사 키')}를 채팅창에 붙여 넣으라고 하지 마세요.
   값을 코드, 스킬 파일, 대화, 메모, 로그에 적지 말고, ${host} 말고 다른 곳으로 보내지 마세요.
+- 사용자가 통합 키나 ${kt('키움 키', '증권사 키')}를 채팅에 붙여 넣었으면 그 값을 쓰지도 저장하지도 마세요. 대화 기록에 남은 값이라고 알리고,
+  통합 키는 ${origin}/recover 에서 다시 받고 ${kt('키움 키는 키움 포털에서', '증권사 키는 그 증권사에서')} 다시 발급받으라고 권하세요.
+  ${kt('앱 키가', '앱 키나 client_id 가')} 바뀌었으면 운영자에게 키 묶음 해제를 요청해야 새 키로 연결됩니다.
+- 운영자에게 문의하라고 안내할 때는 ${origin}/privacy 에 있는 문의처를 알려 주세요.
 - ${CREDENTIAL_ENV} 의 값을 출력하지 마세요 (echo, print, env, printenv, set 등). 값이 셸에 있어도 화면, 파일, 셸 기록에 남기지 않습니다.
 - 메일로 받은 링크(/l/ 로 시작, 예전 초대는 /invite/ 로 시작)는 열지도, POST 하지도 마세요. 사용자에게 채팅에 링크를 붙여 달라고도 하지 마세요.
   한 번만 쓰는 링크이고, 사용자가 자기 브라우저로 직접 열어야 합니다.
@@ -179,8 +184,14 @@ ${kt(`  형식은 <접속 토큰>.<키움 앱 키>.<키움 시크릿 키> 입니
 - ${kt('키움 포털 로그인', '증권사 로그인(키움 포털, 토스증권 WTS)')}, 인증, 키 발급은 사용자가 직접 합니다. 대신 로그인하거나 비밀번호·인증 정보를 묻지 마세요.
 - 주문은 미리보기 → 사용자 승인 → --confirm 순서로만 합니다. 승인은 매번 받고 "항상 허용"으로 두지 마세요.
 - 매수·매도(예약 매수·매도 포함)에서 사용자가 수량(몇 주)을 말하지 않았으면 미리보기 전에 반드시 물어보세요.
-  수량을 추측하거나 1주 같은 기본값으로 정하지 마세요. "전부", "절반"처럼 말했으면 잔고로 계산한 주수를 보여 주고 확인받으세요.
-- 매수·매도를 --confirm 으로 보낸 뒤에는 결과의 fill.status 를 사용자에게 알려 주세요.
+  수량을 추측하거나 1주 같은 기본값으로 정하지 마세요. "전부", "절반"처럼 말했으면 잔고로 계산한 주수를 보여 주고 확인받으세요.${t(' 토스증권은 balance 의 sellableQty 가 null 이니, 팔 수 있는 수량은 available 종목코드 sell 가격 의 orderableQty 로 봅니다.')}
+- --confirm 으로 보낸 명령의 답을 받지 못했으면 접수 여부를 모르는 것입니다. outcome 이 "unknown" 일 때, 종료 코드 3, 503, outcome 없는 500,
+  중계 서버가 쓰지 않은 응답(Cloudflare 오류 화면 등), 그리고 당신의 도구가 시간 제한으로 명령을 끊어 종료 코드도 출력도 없을 때가 모두 그렇습니다.
+  절대 다시 보내지 마세요. orders, fills, balance (예약은 reserved) 로 먼저 확인하세요. 목록에 늦게 나올 수 있으니 바로 보이지 않으면 1~2분 뒤 한 번 더 봅니다.
+  그래도 모르면 사용자에게 증권사 앱에서 확인해 달라고 하고, 다시 주문할지는 사용자가 정합니다.
+  도구에 실행 시간 제한이 있으면 --wait 를 그보다 짧게 주세요 (기본 20초).
+- 예약 기능으로 사용자 없이 도는 실행(브리핑 등)에서는 조회만 하고, --confirm 을 붙인 명령은 절대 보내지 마세요 (아래 "브리핑").
+- 매수·매도를 --confirm 으로 보낸 뒤에는 결과의 fill.status 를 사용자에게 알려 주세요. "filled" 여도 filledQty 를 주문 수량과 비교해서, 다르면 체결된 수량을 그대로 알려 주세요.
   ${kt('filled 가 아니면 나중에 order-status 로 다시 확인할지, cancel 로 취소할지 물어보세요.',
     `filled 가 아니면 나중에 order-status 로 다시 확인할지 물어보고, 아직 남은 주문("open", 또는 remainingQty 가 남은 "partial")이면 cancel 로 취소할지도 물어보세요.
   끝난 주문("canceled", "rejected")과 중계 서버가 끝난 주문으로 보여 주는 remainingQty 가 0 인 "partial" 에는 cancel 을 권하지 마세요 (토스증권은 이런 주문의 취소를 400 으로 거절합니다).`)}${t(`
@@ -241,12 +252,12 @@ ${kt(`  형식은 <접속 토큰>.<키움 앱 키>.<키움 시크릿 키> 입니
 - 받은 키는 에이전트 채팅에 붙여 넣지 말고, 6단계의 초대 화면에만 넣으라고 안내합니다.`)}
 
 ### 5단계. 통합 키 입력 화면 띄우기 (AI 가 실행)
-- 클라이언트 받기: curl -fsSLO ${origin}/kiwoom_gw.py
-- python3 kiwoom_gw.py me 를 실행합니다. 자격 증명이 없거나 401, 400 이 오면 입력 화면을 열기 전에
+- 클라이언트 받기: curl -fsSLO ${origin}/stock_openapi_gw.py
+- python3 stock_openapi_gw.py me 를 실행합니다. 자격 증명이 없거나 401, 400 이 오면 입력 화면을 열기 전에
   사용자에게 "메일로 받은 링크가 있나요?" 라고 먼저 묻습니다. 없으면 ${origin}/apply 를 알려 주고(신청은 사용자가 직접),
   링크나 통합 키를 잃었다면 ${origin}/recover 를 알려 줍니다 (메일 주소도 사용자가 직접 넣습니다).${t(`
   자격 증명이 없는데 증권사를 아직 모르면 그보다 먼저 ${which} 라고 묻습니다.`)}
-- 링크가 있다고 하면 보안 저장소 입력 화면을 띄웁니다. Muse 는 항목 이름 ${CONNECTOR_NAME}, ${host} 전용 ("Kiwoom Gw" 처럼 보일 수 있음),
+- 링크가 있다고 하면 보안 저장소 입력 화면을 띄웁니다. Muse 는 항목 이름 ${CONNECTOR_NAME}, ${host} 전용 ("Stock Openapi Gw" 처럼 보일 수 있음),
   Grok Bot 은 보안 비밀 카드(secure secret card)에 이름 ${CREDENTIAL_ENV} 입니다. 다른 에이전트는 "쓸 수 있는 AI 에이전트" 를 따릅니다.
   "AI 가 지킬 것" 의 첫 규칙대로 이미 띄워 두었다면 그 화면을 그대로 둡니다.
 - 입력 화면을 열어 둔 채로 사용자에게 안내합니다:
@@ -268,7 +279,7 @@ ${kt('- 키에 점(.)이나 공백이 있으면 초대 화면이 거절합니다
 - 예전에 다른 이름으로 넣었거나 값을 따로 넣어 둔 것이 있으면 지우고 ${CONNECTOR_NAME} (Grok Bot 은 ${CREDENTIAL_ENV}) 하나만 남깁니다.
 
 ### 7단계. 연결 확인 (AI 가 실행)
-- python3 kiwoom_gw.py me
+- python3 stock_openapi_gw.py me
 ${kt(`  이름, mode, permissions 가 나오면 통합 키의 접속 토큰이 맞습니다.
   accounts 에 계좌번호가 나오면 키움 키와 IP 등록까지 맞습니다. 계좌번호를 사용자에게 보여 주고 맞는 계좌인지 확인받으세요.
   accounts 가 null 이면 accountsError 를 보고 3단계의 키(모드에 맞는지)와 4단계의 IP 등록을 다시 확인합니다.`,
@@ -281,17 +292,17 @@ ${kt(`  이름, mode, permissions 가 나오면 통합 키의 접속 토큰이 �
   400 이면 통합 키 형식이 틀렸습니다. 입력 화면을 다시 띄워 6단계를 다시 하게 하고, 값 자체는 묻지 마세요.
   401 이면 저장한 값이 틀렸거나, 그 뒤 새 초대 링크를 써서 예전 통합 키가 무효가 된 것입니다.
   입력 화면에 다시 넣어도 안 되면 운영자에게 새 초대 링크를 받아 6단계부터 다시 합니다.
-- python3 kiwoom_gw.py stock 005930
+- python3 stock_openapi_gw.py stock 005930
   종목 정보가 나오면 시세 조회까지 됩니다.
 - ${t('키움증권에서 ')}조건검색을 쓰려면 PC 의 영웅문4 에서 조건식을 만들어 저장해 두어야 합니다.
 
 
-## 2. 사용 (kiwoom_gw.py, 결과는 JSON)
+## 2. 사용 (stock_openapi_gw.py, 결과는 JSON)
 
-kiwoom_gw.py 는 이 문서와 같이 바뀝니다. 대화를 새로 시작하면 먼저 다시 받으세요.
-이 문서의 명령이 알 수 없는 명령처럼 사용법만 보여 주거나(종료 코드 2) search 가 조건식 번호 오류를 내면, 예전 클라이언트입니다. curl -fsSLO ${origin}/kiwoom_gw.py 로 다시 받으세요.
+stock_openapi_gw.py 는 이 문서와 같이 바뀝니다. 대화를 새로 시작하면 먼저 다시 받으세요.
+이 문서의 명령이 알 수 없는 명령처럼 사용법만 보여 주거나(종료 코드 2) search 가 조건식 번호 오류를 내면, 예전 클라이언트입니다. curl -fsSLO ${origin}/stock_openapi_gw.py 로 다시 받으세요.
 
-python3 kiwoom_gw.py me                          내 정보
+python3 stock_openapi_gw.py me                          내 정보
 
 ### 증권사별로 되는 기능
 me 결과의 features 가 그 사용자의 증권사에서 되는 기능입니다 (true 는 됨, false 는 안 됨, 목록이면 그 값만 됨). 이 서버의 증권사별로는 아래와 같습니다.
@@ -300,68 +311,68 @@ me 결과의 features 가 그 사용자의 증권사에서 되는 기능입니�
 ${table}
 
 ### 시세·종목 (권한 info)
-python3 kiwoom_gw.py stock 005930                종목 기본정보
-python3 kiwoom_gw.py search 삼성전자              종목 이름(일부)이나 6자리 코드로 종목코드 찾기 (최대 20개)
-python3 kiwoom_gw.py profile 005930              종목 상장 정보 (시장, 상태, 감리구분, 상장주식수 등)
-python3 kiwoom_gw.py chart 005930 day            일봉 (week, month, year 도 같음. --count N 최대 500, --date YYYYMMDD)${fewer('chart', 'chart 에서')}
-python3 kiwoom_gw.py chart 005930 minute 5       5분봉 (minute 단위 1,3,5,10,15,30,45,60 / tick 단위 1,3,5,10,30)
-python3 kiwoom_gw.py orderbook 005930            호가 10단계
-python3 kiwoom_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
-python3 kiwoom_gw.py index 001 day               업종 지수 차트 (day, 또는 minute 단위)${fewer('index-chart', 'index 차트에서')}
-python3 kiwoom_gw.py strength 005930 [day]       체결강도 추이 (기본 시간별, day 는 일별)${only('strength')}
-python3 kiwoom_gw.py after-hours 005930          시간외단일가 시세와 호가${only('after-hours')}
-python3 kiwoom_gw.py short 005930 [시작일] [종료일]   공매도 추이 (기본 최근 30일)${only('short')}
-python3 kiwoom_gw.py credit 005930               신용융자 매매 동향 (--date)${only('credit')}
-python3 kiwoom_gw.py probe                       키움 접속 상태 확인 (토큰 만료 시각, 같은 키로 두 접속. 주문 없음, 약 3초)${only('probe')}
+python3 stock_openapi_gw.py stock 005930                종목 기본정보
+python3 stock_openapi_gw.py search 삼성전자              종목 이름(일부)이나 6자리 코드로 종목코드 찾기 (최대 20개)
+python3 stock_openapi_gw.py profile 005930              종목 상장 정보 (시장, 상태, 감리구분, 상장주식수 등)
+python3 stock_openapi_gw.py chart 005930 day            일봉 (week, month, year 도 같음. --count N 최대 500, --date YYYYMMDD)${fewer('chart', 'chart 에서')}
+python3 stock_openapi_gw.py chart 005930 minute 5       5분봉 (minute 단위 1,3,5,10,15,30,45,60 / tick 단위 1,3,5,10,30)
+python3 stock_openapi_gw.py orderbook 005930            호가 10단계
+python3 stock_openapi_gw.py index 001                   업종 지수 (001 코스피, 101 코스닥)
+python3 stock_openapi_gw.py index 001 day               업종 지수 차트 (day, 또는 minute 단위)${fewer('index-chart', 'index 차트에서')}
+python3 stock_openapi_gw.py strength 005930 [day]       체결강도 추이 (기본 시간별, day 는 일별)${only('strength')}
+python3 stock_openapi_gw.py after-hours 005930          시간외단일가 시세와 호가${only('after-hours')}
+python3 stock_openapi_gw.py short 005930 [시작일] [종료일]   공매도 추이 (기본 최근 30일)${only('short')}
+python3 stock_openapi_gw.py credit 005930               신용융자 매매 동향 (--date)${only('credit')}
+python3 stock_openapi_gw.py probe                       키움 접속 상태 확인 (토큰 만료 시각, 같은 키로 두 접속. 주문 없음, 약 3초)${only('probe')}
 
 ### 수급·순위·테마·업종·ETF (권한 info${head(['investors', 'investors-total', 'market-investors', 'rank', 'themes', 'sectors', 'sector-investors', 'etf'])})
-python3 kiwoom_gw.py investors 005930            종목별 투자자 일별 순매수 (--date YYYYMMDD, --by qty 는 수량, --count N)
-python3 kiwoom_gw.py investors-total 005930 20261101 [20261211]   기간 합계 투자자별 순매수 (--by qty)
-python3 kiwoom_gw.py market-investors foreign    장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp. --market)
-python3 kiwoom_gw.py rank change                 순위 (--market all|kospi|kosdaq, --direction up|down, --count N 최대 100)
+python3 stock_openapi_gw.py investors 005930            종목별 투자자 일별 순매수 (--date YYYYMMDD, --by qty 는 수량, --count N)
+python3 stock_openapi_gw.py investors-total 005930 20261101 [20261211]   기간 합계 투자자별 순매수 (--by qty)
+python3 stock_openapi_gw.py market-investors foreign    장중 투자자별 매매 종목 (foreign, institution, trust, insurance, bank, pension, government, corp. --market)
+python3 stock_openapi_gw.py rank change                 순위 (--market all|kospi|kosdaq, --direction up|down, --count N 최대 100)
   종류: change(등락률), volume(거래량), amount(거래대금), surge(거래량 급증), expected(예상체결 등락률), credit(신용비율),
   after-hours(시간외단일가 등락률), after-market(애프터마켓 등락률), foreign·institution(외국인·기관 순매수, down 은 순매도),
   investor(투자자별 순매수, --investor pension 등), streak(기관·외국인 연속 순매수, 코스피·코스닥만).
   volume, amount, credit, streak 은 --direction 을 받지 않습니다.
-python3 kiwoom_gw.py themes [이름]               테마 목록 (--code 005930 은 그 종목의 테마, --days N 은 N일 수익률 순)
-python3 kiwoom_gw.py theme 319                   테마 구성 종목 (themes 결과의 code)
-python3 kiwoom_gw.py sectors [kospi|kosdaq]      업종 지수 전체
-python3 kiwoom_gw.py sector 013                  업종에 속한 종목 시세 (sectors 결과의 code)
-python3 kiwoom_gw.py sector-investors [kospi|kosdaq]   업종별 투자자 순매수 (--date, --by qty)
-python3 kiwoom_gw.py etf 069500 [보기]           ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
-python3 kiwoom_gw.py etf list                    전체 ETF 시세 (--count N)
+python3 stock_openapi_gw.py themes [이름]               테마 목록 (--code 005930 은 그 종목의 테마, --days N 은 N일 수익률 순)
+python3 stock_openapi_gw.py theme 319                   테마 구성 종목 (themes 결과의 code)
+python3 stock_openapi_gw.py sectors [kospi|kosdaq]      업종 지수 전체
+python3 stock_openapi_gw.py sector 013                  업종에 속한 종목 시세 (sectors 결과의 code)
+python3 stock_openapi_gw.py sector-investors [kospi|kosdaq]   업종별 투자자 순매수 (--date, --by qty)
+python3 stock_openapi_gw.py etf 069500 [보기]           ETF (info, returns, daily, intraday, trades, investors, intraday-investors, nav)
+python3 stock_openapi_gw.py etf list                    전체 ETF 시세 (--count N)
 
 ### 뉴스 (권한 info${head(['news'])})
-python3 kiwoom_gw.py news [검색어]               뉴스 목록 (--code, --date, --press 언론사 코드). 키움 한도가 초당 1회라 연달아 부르면 기다립니다
-python3 kiwoom_gw.py news-detail ID              뉴스 본문 (news 결과의 id)
+python3 stock_openapi_gw.py news [검색어]               뉴스 목록 (--code, --date, --press 언론사 코드). 키움 한도가 초당 1회라 연달아 부르면 기다립니다
+python3 stock_openapi_gw.py news-detail ID              뉴스 본문 (news 결과의 id)
 
 ### 내 계좌·기록
 계좌 (권한 balance)
-python3 kiwoom_gw.py balance                     잔고
-python3 kiwoom_gw.py cash                        예수금${only('cash')}
-python3 kiwoom_gw.py history 20261101 [20261211] 위탁종합거래내역 (--type all|trade|buy|sell|cash|deposit|withdraw)${only('history')}
-python3 kiwoom_gw.py pnl 20261101 [20261211]     실현손익: 합계, 일별, 종목별 (--code 005930 은 그 종목만: 계좌 전체 합계 totals, days 는 빠지고 null)${only('pnl')}
-python3 kiwoom_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세${only('pnl')}
-python3 kiwoom_gw.py journal [20261120]          매매일지 (기본 오늘, 최근 2개월까지)${only('journal')}
+python3 stock_openapi_gw.py balance                     잔고
+python3 stock_openapi_gw.py cash                        예수금${only('cash')}
+python3 stock_openapi_gw.py history 20261101 [20261211] 위탁종합거래내역 (--type all|trade|buy|sell|cash|deposit|withdraw)${only('history')}
+python3 stock_openapi_gw.py pnl 20261101 [20261211]     실현손익: 합계, 일별, 종목별 (--code 005930 은 그 종목만: 계좌 전체 합계 totals, days 는 빠지고 null)${only('pnl')}
+python3 stock_openapi_gw.py pnl-today 005930            오늘 그 종목의 실현손익 상세${only('pnl')}
+python3 stock_openapi_gw.py journal [20261120]          매매일지 (기본 오늘, 최근 2개월까지)${only('journal')}
 지난 거래(fills --date, history)를 얼마나 거슬러 볼 수 있는지는 실제 키움에서 아직 확인하지 않았습니다.
 history 는 결제(D+2) 기준이라 최근 거래가 늦게 나올 수 있다는 사용자 보고가 있습니다. 비어 있으면 그렇게 알려 주세요.
 
 주문 내역 (권한 balance, buy, sell 중 하나)
-python3 kiwoom_gw.py orders                      미체결 주문
-python3 kiwoom_gw.py fills                       오늘 체결된 주문
-python3 kiwoom_gw.py fills --date 20261201       ${kt('그날 체결 하나하나 (체결번호 fillNo 포함)', '그날 체결 (키움증권은 체결 하나하나가 한 줄이고 체결번호 fillNo 포함. 토스증권은 체결이 있는 주문 하나가 한 줄)')}
-python3 kiwoom_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
+python3 stock_openapi_gw.py orders                      미체결 주문
+python3 stock_openapi_gw.py fills                       오늘 체결된 주문
+python3 stock_openapi_gw.py fills --date 20261201       ${kt('그날 체결 하나하나 (체결번호 fillNo 포함)', '그날 체결 (키움증권은 체결 하나하나가 한 줄이고 체결번호 fillNo 포함. 토스증권은 체결이 있는 주문 하나가 한 줄)')}
+python3 stock_openapi_gw.py order-status 0000123 005930 주문 하나가 체결됐는지 (주문번호, 종목코드)
 
 ### 주문 (매수는 권한 buy, 매도는 권한 sell)
-python3 kiwoom_gw.py available 005930 buy 75000  주문가능금액 (sell 로 보면 권한 sell)
-python3 kiwoom_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
-python3 kiwoom_gw.py buy 005930 10 75000         지정가 매수 미리보기
-python3 kiwoom_gw.py buy 005930 10 75000 --type limit-ioc   지정가(IOC). --type best, best-ioc 는 최유리지정가 (가격 없이)${fewer('order', '--type 에서')}
-python3 kiwoom_gw.py buy 005930 10 --confirm [--wait 20]   실제 주문: 사용자가 미리보기를 승인한 뒤에만 (체결을 최대 --wait 초 기다림)
-python3 kiwoom_gw.py sell 005930 10 [가격] [--confirm] [--wait 20]   매도 (매수와 같은 방식)${t(`
-python3 kiwoom_gw.py buy 005930 10 75000 --confirm --confirm-high-value   고액 주문 확인을 받고 다시 보낼 때 (매수·매도·정정. 아래 "토스증권 주문")`)}
-python3 kiwoom_gw.py cancel 0000123 005930 [수량] [--confirm]      주문 취소 (권한 buy 나 sell. 수량 없으면 남은 수량 전부)${t(' 토스증권은 남은 수량 전부만 됩니다 (수량을 빼거나 0).')}
-python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]   ${kt('주문 정정 (권한 buy 나 sell. 수량 0 = 남은 수량 전부)', '주문 정정 (권한 buy 나 sell. 키움증권은 수량 0 = 남은 수량 전부. 토스증권은 체결이 없는 주문만 되고 수량은 정정 후 주문 수량, 1 이상)')}
+python3 stock_openapi_gw.py available 005930 buy 75000  주문가능금액 (sell 로 보면 권한 sell)
+python3 stock_openapi_gw.py buy 005930 10               시장가 매수 미리보기 (주문은 안 나감)
+python3 stock_openapi_gw.py buy 005930 10 75000         지정가 매수 미리보기
+python3 stock_openapi_gw.py buy 005930 10 75000 --type limit-ioc   지정가(IOC). --type best, best-ioc 는 최유리지정가 (가격 없이)${fewer('order', '--type 에서')}
+python3 stock_openapi_gw.py buy 005930 10 --confirm [--wait 20]   실제 주문: 사용자가 미리보기를 승인한 뒤에만 (체결을 최대 --wait 초 기다림)
+python3 stock_openapi_gw.py sell 005930 10 [가격] [--confirm] [--wait 20]   매도 (매수와 같은 방식)${t(`
+python3 stock_openapi_gw.py buy 005930 10 75000 --confirm --confirm-high-value   고액 주문 확인을 받고 다시 보낼 때 (매수·매도·정정. 아래 "토스증권 주문")`)}
+python3 stock_openapi_gw.py cancel 0000123 005930 [수량] [--confirm]      주문 취소 (권한 buy 나 sell. 수량 없으면 남은 수량 전부)${t(' 토스증권은 남은 수량 전부만 됩니다 (수량을 빼거나 0).')}
+python3 stock_openapi_gw.py modify 0000123 005930 수량 가격 [--confirm]   ${kt('주문 정정 (권한 buy 나 sell. 수량 0 = 남은 수량 전부)', '주문 정정 (권한 buy 나 sell. 키움증권은 수량 0 = 남은 수량 전부. 토스증권은 체결이 없는 주문만 되고 수량은 정정 후 주문 수량, 1 이상)')}
 
 주문은 반드시 두 단계로 합니다. 사용자가 수량을 말하지 않았으면 그 전에 몇 주인지 먼저 물어봅니다.
 1. --confirm 없이 실행하면 미리보기만 돌아오고 주문은 나가지 않습니다 ("preview": true).
@@ -387,7 +398,7 @@ python3 kiwoom_gw.py modify 0000123 005930 수량 가격 [--confirm]   ${kt('주
 - "open": 아직 체결 안 됨 (호가에서 대기 중)
 - "notFound": 미체결·체결 목록에서 아직 못 찾음. ${kt('키움', '증권사')} 목록에 늦게 나타날 수 있으니 잠시 뒤 order-status 나 fills 로 다시 확인하세요.
 - "rejected": 접수된 뒤 ${kt('키움(거래소)이', '증권사(거래소)가')} 거부했습니다. 체결되지 않았습니다. reason(거부 사유)을 그대로 전하세요. 취소할 주문이 남아 있지 않으니 cancel 을 권하지 마세요.
-- "unknown": 확인하다 오류가 남 (error). 주문 자체는 접수된 것입니다.${t(`
+- "unknown": 확인하다 오류가 남 (error). 주문 자체는 접수된 것입니다. 위 outcome 의 "unknown"(접수 여부를 모름)과 다른 뜻입니다.${t(`
 - "canceled": 취소된 주문입니다 (토스증권). filledQty 가 0 보다 크면 그만큼은 체결된 것입니다.
 - "replaced": 정정되어 끝난 원래 주문입니다 (토스증권). 살아 있는 주문은 정정할 때 받은 새 주문번호입니다.
 "partial" 인데 remainingQty 가 0 이면 중계 서버가 일부만 체결되고 끝난 주문으로 보여 주는 것입니다 (토스증권). 이 주문에는 cancel 을 권하지 마세요. 체결되지 않은 수량을 새로 주문하기 전에는, 남은 수량이 더 이상 대기 중이 아닌지 사용자에게 토스증권 앱에서 먼저 확인받으세요.
@@ -408,7 +419,8 @@ ${t('키움증권의 ')}order-status 는 오늘 것만 봐서 지난 날 주문�
 - 고액 주문 (1억원 이상): 토스가 1억원 이상 주문이라 확인이 필요하다며 거절하면, 중계 서버는 422 "rejected" 로 답하고 접수된 것은 없습니다.
   error 문장을 전하고, 주문 금액을 사용자에게 확인받은 뒤에만 같은 내용에 --confirm-high-value 를 붙여 (본문 "confirmHighValue": true) 다시 보내세요.
   매수·매도·정정에 씁니다. 사용자가 금액을 확인하기 전에는 붙이지 마세요.
-  매수·매도는 같은 주문을 10초 안에 다시 보내면 409 로 막힙니다 (토스에 가지 않음). 그때는 10초 넘게 기다렸다가 한 번만 다시 보내고, 되풀이해서 보내지 마세요.
+  매수·매도는 같은 주문을 10초 안에 다시 보내면 409 로 막힙니다 (토스에 가지 않음). 이렇게 앞 요청이 422 로 거절되어 접수된 것이 없을 때에만, 10초 넘게 기다렸다가 한 번만 다시 보내세요. 되풀이해서 보내지 마세요.
+  그 밖의 409 는 앞 주문이 들어갔는지부터 확인합니다 ("오류와 대처" 의 409).
 - 취소(cancel)는 주문 전체만 됩니다: 수량을 빼거나 0 으로, 또는 남은 수량과 똑같이 보냅니다. 다른 수량이면 400 이고 아무것도 보내지 않습니다.
 - 정정(modify)은 체결이 하나도 없는 주문만 됩니다. 일부라도 체결된 주문(또는 체결 수량을 확인하지 못한 주문)은 400 이고 아무것도 보내지 않으니, 남은 수량을 취소한 뒤 새로 주문하세요.
   수량은 정정 후 주문 수량(1 이상)이고 가격은 새 지정가입니다. 0 은 받지 않습니다.
@@ -419,14 +431,14 @@ ${t('키움증권의 ')}order-status 는 오늘 것만 봐서 지난 날 주문�
 - order-status 에서 "rejected" 이고 filledQty 가 null 이면 토스가 거부한 취소·정정 요청의 기록입니다. 원래 주문이 지금 어떤 상태인지는 원래 주문번호로 order-status 를 다시 보고 그 결과로만 판단하세요.
 - "토스에 주문을 보내지 않았습니다" (취소·정정은 "토스에 취소 요청을 보내지 않았습니다", "토스에 정정 요청을 보내지 않았습니다") 로 시작하는 422 는 중계 서버가 토큰을 받지 못했거나, 주문할 계좌를 정하지 못했거나, 앞선 주문 요청이 밀려 제때 보내지 못한 것입니다.
   접수된 것은 없으니 (취소·정정이면 원래 주문은 그대로), 원인을 사용자에게 알리고 다시 확인받고 보내도 됩니다.
-  매수·매도는 같은 주문을 10초 안에 다시 보내면 409 로 막히니 (토스에 가지 않음), 다시 보낼 때는 10초 넘게 기다렸다가 보내세요.`)}
+  매수·매도는 같은 주문을 10초 안에 다시 보내면 409 로 막히니 (토스에 가지 않음), 다시 보낼 때는 10초 넘게 기다렸다가 보내세요. 접수된 것이 없다는 이 422 를 받았을 때에만 그렇게 합니다.`)}
 
 ### 예약주문 (예약 매수·매도는 권한 buy·sell${head(['reservations'])})
-python3 kiwoom_gw.py reserve-buy 005930 10 [가격] [--confirm]    예약 매수 (가격 없으면 시장가, 있으면 지정가)
-python3 kiwoom_gw.py reserve-sell 005930 10 [가격] [--confirm]   예약 매도
-python3 kiwoom_gw.py reserve-cancel 예약번호 등록일 주문일 [구분] [--confirm]   예약 취소 (권한 buy 나 sell. reserved 결과의 seq, registeredDate, orderDate, kind)
-python3 kiwoom_gw.py reserved [주문일]           예약주문 내역 (권한 balance, buy, sell 중 하나. 주문일 없으면 오늘 등록한 예약, 있으면 그 주문일의 예약)
-python3 kiwoom_gw.py reserved --registered 20261209   그 등록일에 등록한 예약 (이전에 등록한 예약을 취소하려고 seq, registeredDate 를 볼 때. 주문일과 같이는 못 씀)
+python3 stock_openapi_gw.py reserve-buy 005930 10 [가격] [--confirm]    예약 매수 (가격 없으면 시장가, 있으면 지정가)
+python3 stock_openapi_gw.py reserve-sell 005930 10 [가격] [--confirm]   예약 매도
+python3 stock_openapi_gw.py reserve-cancel 예약번호 등록일 주문일 [구분] [--confirm]   예약 취소 (권한 buy 나 sell. reserved 결과의 seq, registeredDate, orderDate, kind)
+python3 stock_openapi_gw.py reserved [주문일]           예약주문 내역 (권한 balance, buy, sell 중 하나. 주문일 없으면 오늘 등록한 예약, 있으면 그 주문일의 예약)
+python3 stock_openapi_gw.py reserved --registered 20261209   그 등록일에 등록한 예약 (이전에 등록한 예약을 취소하려고 seq, registeredDate 를 볼 때. 주문일과 같이는 못 씀)
 키움은 예약을 16:00~다음 거래일 07:30 에 받고, 받은 뒤 처음 열리는 장 시작 전(08:20 무렵)에 주문으로 보냅니다. 거래일 07:30 전에 넣으면 그날 아침에 나갑니다.
 예약의 "accepted" 는 예약이 등록됐다는 뜻일 뿐입니다. 잔고·주문가능금액은 주문이 나갈 때 확인돼 거부될 수 있으니, 주문이 나간 뒤 reserved 주문일 로 결과를 확인하세요.
 예약을 넣은 직후 들어갔는지는 reserved (주문일 없이) 로 봅니다. 오늘 등록한 예약만 나옵니다.
@@ -437,10 +449,21 @@ reserve-cancel 미리보기에는 취소할 예약(reservation: 종목, 수량, 
 미리보기에 lookupError 가 있으면 예약 목록을 못 본 것입니다. 사용자에게 번호와 등록일을 직접 확인받은 뒤 진행하세요.
 
 ### 조건검색 (권한 condition${head(['conditions'])})
-python3 kiwoom_gw.py conditions                  내 조건식 목록
-python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색 (search 는 종목 이름 검색입니다)
+python3 stock_openapi_gw.py conditions                  내 조건식 목록
+python3 stock_openapi_gw.py condition-search 0          조건식 seq 로 지금 시점 종목 검색 (search 는 종목 이름 검색입니다)
 결과의 changes 는 이 중계 서버가 마지막으로 같은 조건을 검색한 때와 비교한 것입니다 (since: 그때 시각, entered: 새로 들어온 종목, exited: 빠진 종목). 서버가 다시 시작되면 null 입니다. 실시간 알림이 아니라 물어볼 때 비교합니다.
 결과가 잘려(truncated) 있으면 비교하지 않고 changes 는 null, changesNote 에 이유가 옵니다.
+
+### 브리핑 (예약 기능이 있는 에이전트)
+사용자가 "매일 아침 8시 43분에 브리핑해 줘" 처럼 시각을 정하면, 당신 플랫폼의 예약 기능으로 그 시각에 조회해서 알려 줍니다.
+이 서버는 정해진 시각에 먼저 알려 주지 않습니다 (실시간 알림 없음). 예약 기능이 없는 플랫폼이면 할 수 없다고 말하세요.
+- 시각은 한국 시간으로 확인받고, 무엇을 넣을지와 관심 종목은 사용자에게 물어 정합니다. 짐작해서 정하지 마세요.
+- 예약으로 도는 실행에서는 조회만 합니다. --confirm 을 붙인 명령(매수, 매도, 취소, 정정, 예약주문)은 절대 보내지 마세요.
+  주문은 사용자가 대화에서 미리보기를 보고 승인했을 때만 넣습니다. 브리핑에서 주문을 권하게 되어도 미리보기까지만 보여 줍니다.
+- 실행할 때마다 me 부터 부르고 (stock_openapi_gw.py 가 없으면 먼저 다시 받습니다), 브리핑에도 ${kt('계좌번호', '증권사와 계좌번호')}를 적습니다.
+- 흔히 넣는 조회: index 001, index 101 (코스피, 코스닥), 관심 종목마다 stock 종목코드, balance (잔고), orders (미체결).
+  ${kt('수급(investors, market-investors), 순위(rank), 뉴스(news)도 넣을 수 있습니다.', 'me 의 features 가 true 인 것만 넣습니다. 수급(investors, market-investors), 순위(rank), 뉴스(news), 예수금(cash)은 키움증권 사용자만 됩니다. 토스증권 사용자의 브리핑에는 넣지 말고, 물으면 없다고 말하세요.')}
+- 값이 null 이거나 조회가 실패한 항목은 그렇다고 그대로 적고, 지난 브리핑의 값이나 짐작한 값으로 채우지 마세요.
 
 ### 종료 코드
 종료 코드: 0 성공, 1 서버가 거절(출력된 error 를 사용자에게 그대로 전함), 2 사용법·비밀 값 문제, 3 접속 실패, 또는 --confirm 명령에 outcome 없는 5xx 응답 (--confirm 명령에서 3 이면 접수 여부를 모르는 것이니 다시 보내지 말고 orders, fills, balance 로 먼저 확인. 예약은 reserved 로 확인). code 가 "NOT_SUPPORTED" 인 답은 501 이어도 1 입니다: 그 증권사에 없는 기능이나 값이라 중계 서버가 아무것도 보내지 않은 답입니다.
@@ -461,8 +484,8 @@ python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점
 
 ## 오류와 대처
 
-실패하면 kiwoom_gw.py 가 종료 코드와 error 문장을 줍니다. error 문장은 사용자에게 그대로 전하세요.
-- 종료 코드 2, 알 수 없는 명령: 예전 클라이언트이거나 사용법이 틀린 것입니다. curl -fsSLO ${origin}/kiwoom_gw.py 로 다시 받고 사용법을 확인하세요.
+실패하면 stock_openapi_gw.py 가 종료 코드와 error 문장을 줍니다. error 문장은 사용자에게 그대로 전하세요.
+- 종료 코드 2, 알 수 없는 명령: 예전 클라이언트이거나 사용법이 틀린 것입니다. curl -fsSLO ${origin}/stock_openapi_gw.py 로 다시 받고 사용법을 확인하세요.
 - 400: 입력이 틀렸습니다 (날짜는 YYYYMMDD, 종목코드 6자리, 수량 등). error 가 어느 값인지 알려 주니 고쳐서 다시 부르세요.
   me 가 400 이면 통합 키 형식이 틀린 것이니 입력 화면을 다시 띄웁니다.
 - 401: 통합 키가 틀렸거나 무효입니다. 입력 화면을 다시 띄워 넣게 하고, 그래도 안 되면 운영자에게 새 초대 링크를 받습니다.${t(`
@@ -492,7 +515,7 @@ python3 kiwoom_gw.py condition-search 0          조건식 seq 로 지금 시점
 - 느림: news, reserved 는 키움 한도가 초당 1회라 연달아 부르면 1초 남짓 기다립니다. 오류가 아닙니다.
 
 
-## 3. 결과 해석 (참고용. 직접 호출하지 말고 kiwoom_gw.py 를 쓰세요)
+## 3. 결과 해석 (참고용. 직접 호출하지 말고 stock_openapi_gw.py 를 쓰세요)
 
 기본 주소: ${origin}/api
 인증: Authorization: Bearer <통합 키>  (${kt('<접속 토큰>.<키움 앱 키>.<키움 시크릿 키>', '키움증권은 <접속 토큰>.<키움 앱 키>.<키움 시크릿 키>, 토스증권은 <접속 토큰>.<client_id>.<client_secret>[.<계좌>] (client_id, client_secret 은 base64url)')} 한 값. 접속 토큰은 kgw_ 로 시작)
@@ -649,7 +672,7 @@ POST /api/orders/buy, POST /api/orders/sell
       type 은 그 밖에 "limit-ioc"(지정가 IOC, price 필요), "best"(최유리지정가), "best-ioc"(최유리지정가 IOC)${typesLabel ? ` (${typesLabel})` : ''}
       실제 주문은 같은 본문에 "confirm": true${t(`
       "confirmHighValue": true = 고액 주문 확인 (토스증권이 1억원 이상이라 확인이 필요하다며 거절한 뒤, 사용자에게 금액을 확인받았을 때만. true, false 가 아니면 400)`)}
-      "waitSec": 0~45 정수 = 체결을 기다릴 최대 초 (없으면 0 = 몇 초만 조회. kiwoom_gw.py 는 기본 20)
+      "waitSec": 0~45 정수 = 체결을 기다릴 최대 초 (없으면 0 = 몇 초만 조회. stock_openapi_gw.py 는 기본 20)
 미리보기와 결과에는 "broker", "brokerName"(증권사)이 같이 오고, 미리보기에는 "typeName"(주문 유형 한글 이름)도 옵니다.
 접수되면 "fill": {status, filledQty, remainingQty, filledPrice, source} 가 같이 옵니다. source("realtime" 또는 "poll")는 waitSec 가 1 이상일 때만 옵니다${t(' (키움증권. 토스증권은 조회가 된 fill 이면 언제나 "poll" 이고 brokerStatus 가 같이 옵니다)')}.
 status 가 "rejected"(접수 뒤 거부)면 reason 이 같이 옵니다${t(' (키움증권. 토스증권은 reason 이 없습니다)')}. 확인하다 오류가 나면 {"status": "unknown", "error"}.
@@ -695,12 +718,12 @@ changes: 첫 검색이거나 결과가 잘려 비교하지 않았으면 null (�
 
 ## 최근 추가 (2026-12-15)
 
-kiwoom_gw.py 를 다시 받아야 쓸 수 있는 것입니다 (curl -fsSLO ${origin}/kiwoom_gw.py).
+stock_openapi_gw.py 를 다시 받아야 쓸 수 있는 것입니다 (curl -fsSLO ${origin}/stock_openapi_gw.py).
 - --confirm-high-value (buy, sell, modify 에만. 파이썬에서는 buy, sell, modify 의 confirm_high_value=True): ${kt('고액 주문 확인을 따로 받는 증권사에서, 고액이라 거절(422)된 주문을 사용자에게 금액을 확인받은 뒤 다시 보낼 때 씁니다.', '토스증권이 1억원 이상이라 확인이 필요하다며 거절(422)한 주문을, 사용자에게 금액을 확인받은 뒤 다시 보낼 때 씁니다 (위 "토스증권 주문").')} 키움증권 주문에는 쓰지 않습니다 (붙여도 달라지는 것이 없습니다).
 - code 가 "NOT_SUPPORTED" 인 답(그 증권사에 없는 기능이나 값)을 받으면 종료 코드 1 로 끝나고 서버의 error 문장과, 있으면 allowed 를 stderr 로 보여 줍니다. 아무것도 보내지 않은 답이라 "접수됐는지 모릅니다" 경고는 내지 않습니다. 다시 받기 전의 클라이언트는 --confirm 명령에서 501 을 받으면 종료 코드 3 과 그 경고로 끝나니, 출력된 JSON 의 code 가 "NOT_SUPPORTED" 이면 보내지 않은 것으로 다루세요.
 - 도움말(사용법): 서비스 이름을 "중계 서버" 로 쓰고, me 가 보여 주는 증권사와 되는 기능, 키움증권에서만 되는 명령과 값의 [키움증권만] 표시, 증권사마다 다른 취소·정정 수량 설명을 넣었습니다. 통합 키가 없을 때의 안내 문장도 증권사에 상관없는 말로 바꿨습니다.
 
-서버가 하는 일이라 kiwoom_gw.py 를 다시 받지 않아도 되는 것:
+서버가 하는 일이라 stock_openapi_gw.py 를 다시 받지 않아도 되는 것:
 - me 의 broker, brokerName, features (그 사용자의 증권사와 되는 기능). 다시 받기 전의 클라이언트도 me 결과에 그대로 보여 줍니다.
 - 주문 미리보기와 결과의 broker, brokerName.
 - ${kt('증권사에 없는 기능은 501 (code "NOT_SUPPORTED") 로 답합니다.', '그 증권사에 없는 기능은 501, 이 서버가 아는 값인데 그 증권사가 받지 않는 값은 400 으로 답합니다 (둘 다 code "NOT_SUPPORTED", 400 에는 allowed).')}${t(`
@@ -709,7 +732,7 @@ kiwoom_gw.py 를 다시 받아야 쓸 수 있는 것입니다 (curl -fsSLO ${ori
 
 ## 최근 추가 (2026-12-11)
 
-kiwoom_gw.py 를 다시 받아야 쓸 수 있는 것은 아래 명령과 옵션입니다 (curl -fsSLO ${origin}/kiwoom_gw.py). 사용법은 위 "2. 사용" 을 보세요.
+stock_openapi_gw.py 를 다시 받아야 쓸 수 있는 것은 아래 명령과 옵션입니다 (curl -fsSLO ${origin}/stock_openapi_gw.py). 사용법은 위 "2. 사용" 을 보세요.
 - 시세·종목: strength(체결강도), after-hours(시간외단일가), short(공매도), credit(신용융자), probe(키움 접속 확인)
 - 수급·순위·테마·업종·ETF: investors, investors-total, market-investors, rank(순위), themes, theme, sectors, sector, sector-investors, etf, etf list
 - 뉴스: news, news-detail
@@ -719,7 +742,7 @@ kiwoom_gw.py 를 다시 받아야 쓸 수 있는 것은 아래 명령과 옵션�
 - 403·503 의 error 문장과 notice 를 stderr 로 그대로 보여 줍니다 (다시 받기 전의 클라이언트는 JSON 에만 담아 줍니다).
 - --confirm 주문에 중계 서버가 쓰지 않은 응답(Cloudflare 오류 등)이 오면 "다시 보내지 마세요" 경고를 내고 종료 코드 3 으로 끝납니다 (다시 받기 전의 클라이언트는 종료 코드 1 로 끝나니 거절로 읽지 말고, 위 "오류와 대처" 의 규칙대로 접수 여부를 모르는 것으로 다루세요).
 
-서버가 하는 일이라 kiwoom_gw.py 를 다시 받지 않아도 되는 것:
+서버가 하는 일이라 stock_openapi_gw.py 를 다시 받지 않아도 되는 것:
 - 조건검색: condition-search 결과에 changes(지난 검색 대비 편입·이탈)가 서버에서 붙습니다.
 - 메일 신청(/apply), 책임 고지 동의, 응답의 notice 필드.
 `;

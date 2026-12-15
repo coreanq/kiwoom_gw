@@ -54,7 +54,7 @@ guideTest('the usage section lists every added command', () => {
   for (const cmd of ['investors ', 'investors-total ', 'market-investors ', 'strength ', 'after-hours ', 'short ', 'credit ', 'rank ', 'themes ',
     'theme ', 'sectors ', 'sector ', 'sector-investors ', 'etf ', 'etf list', 'news ', 'news-detail ', 'probe ', 'history ', 'pnl ', 'pnl-today ',
     'journal ', 'reserved ', 'fills --date ', 'reserve-buy ', 'reserve-sell ', 'reserve-cancel ']) {
-    assert.ok(usage.includes(`kiwoom_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
+    assert.ok(usage.includes(`stock_openapi_gw.py ${cmd}`), `usage lists ${cmd.trim()}`);
   }
 });
 
@@ -112,7 +112,7 @@ guideTest('the commands are grouped by purpose, in this order, and each command 
     [5, ['reserved', 'reserve-buy ', 'reserve-sell ', 'reserve-cancel ']],
     [6, ['conditions', 'condition-search ']],
   ];
-  for (const [n, cmds] of expected) for (const c of cmds) assert.ok(body(n).includes(`kiwoom_gw.py ${c}`), `${groups[n]} lists ${c.trim()}`);
+  for (const [n, cmds] of expected) for (const c of cmds) assert.ok(body(n).includes(`stock_openapi_gw.py ${c}`), `${groups[n]} lists ${c.trim()}`);
 });
 
 guideTest('the not-supported section names what cannot be done', () => {
@@ -288,7 +288,7 @@ guideTest('the order section says Kiwoom allows one realtime connection per app 
   assert.match(orders, /키움은 앱 키 하나에 실시간 접속 하나만 허용합니다\. 같은 앱 키로 다른 프로그램이 실시간 접속 중이면 체결을 기다리는 동안 그 접속이 끊기고, 반대로 그 프로그램이 접속하면 이쪽은 조회로 확인합니다\./);
 });
 
-guideTest('the recent additions do not tell users to re-download kiwoom_gw.py for something the server does (condition changes)', () => {
+guideTest('the recent additions do not tell users to re-download stock_openapi_gw.py for something the server does (condition changes)', () => {
   const s = section('최근 추가 (2026-12-11)');
   for (const line of s.split('\n')) {
     assert.ok(!(/changes/.test(line) && /다시 받/.test(line)), `changes is not a re-download item: ${line}`);
@@ -426,12 +426,12 @@ guideTest('the guide lists the agents to use: Muse and Grok Bot, any other agent
   const s = text.split('## 쓸 수 있는 AI 에이전트')[1].split('\n## ')[0];
   assert.match(s, /채팅이 아닌 가려진 입력 화면/, 'bar 1: a masked input outside the chat');
   assert.match(s, /AI 모델에게 보여 주지 않/, 'bar 2: the model never sees the value');
-  assert.match(s, /환경 변수 KIWOOM_GW_CREDENTIAL 로 넘길 수/, 'bar 3: the value reaches kiwoom_gw.py as the env var');
+  assert.match(s, /환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 로 넘길 수/, 'bar 3: the value reaches stock_openapi_gw.py as the env var');
   const item = (name: string) => s.split('\n- ').find((l) => l.startsWith(name)) ?? '';
-  assert.match(item('Muse'), /kiwoom-gw/);
+  assert.match(item('Muse'), /stock-openapi-gw/);
   assert.match(item('Muse'), /gw\.test 전용/);
   assert.match(item('Grok Bot'), /secure secret card/);
-  assert.match(item('Grok Bot'), /KIWOOM_GW_CREDENTIAL/);
+  assert.match(item('Grok Bot'), /STOCK_OPENAPI_GW_CREDENTIAL/);
   assert.match(item('Grok Bot'), /모든 Bot/, 'warns that every Bot on the account shares the secret');
   assert.match(item('Grok Bot'), /제3자 문서[^\n]*xAI 문서에는[^\n]*나와 있지 않/, 'the env var export is marked as unconfirmed');
   assert.match(item('Grok Bot'), /새 대화/, 'a chat started before saving may not see the secret');
@@ -448,7 +448,7 @@ guideTest('an agent without a secure input stops instead of taking the key in ch
   assert.ok(stop, 'a rule for agents without a secure input');
   assert.match(stop, /진행하지 마세요/);
   assert.match(stop, /채팅으로 받지 마세요/);
-  assert.match(rules, /KIWOOM_GW_CREDENTIAL[^\n]*출력하지 마세요[^\n]*echo/, 'never print the env var');
+  assert.match(rules, /STOCK_OPENAPI_GW_CREDENTIAL[^\n]*출력하지 마세요[^\n]*echo/, 'never print the env var');
   const s7 = text.split('### 7단계')[1].split('\n### ')[0];
   assert.match(s7, /저장한 직후[^\n]*종료 코드 2[^\n]*\n[^\n]*다시 띄우지 말고[^\n]*새 대화/, 'right after saving, exit 2 means a new chat, not the input again (the link is spent)');
 });
@@ -466,7 +466,7 @@ test('README: Muse and Grok Bot both work, any agent with a secure store may be 
   const s = readme.split('### 쓸 수 있는 AI 에이전트')[1].split('\n### ')[0];
   assert.match(s, /Muse/);
   assert.match(s, /Grok Bot/);
-  assert.match(s, /KIWOOM_GW_CREDENTIAL/);
+  assert.match(s, /STOCK_OPENAPI_GW_CREDENTIAL/);
   assert.match(s, /피클[^\n]*권장하지 않습니다/);
   assert.match(readme, /키움증권[^\n]*Meta[^\n]*xAI[^\n]*관계가 없는/);
 });
@@ -522,7 +522,7 @@ test('README "이런 걸 합니다" and 책임 고지: one broker per person, To
 
 test('README: the agent is asked to connect "증권사", not "키움"; the combined key holds either broker\'s key', () => {
   const readme = repoFile('README.md');
-  assert.ok(readme.includes('kiwoom-gw 커넥터로 증권사 연결을 도와줘'), 'the sentence the guide tells people to say');
+  assert.ok(readme.includes('stock-openapi-gw 커넥터로 증권사 연결을 도와줘'), 'the sentence the guide tells people to say');
   assert.ok(!readme.includes('커넥터로 키움 연결을 도와줘'));
   const agents = readme.split('### 쓸 수 있는 AI 에이전트')[1].split('\n### ')[0];
   assert.match(agents, /키움증권은 앱 키와 시크릿 키, 토스증권은 client_id 와 client_secret/);

@@ -5,7 +5,7 @@
 
 import type { Ops } from './ops.ts';
 
-/** 에이전트에게 보이는 기능 이름 (kiwoom_gw.py 명령 이름에 맞춤). 공개 계약이라 바꾸지 않는다 */
+/** 에이전트에게 보이는 기능 이름 (stock_openapi_gw.py 명령 이름에 맞춤). 공개 계약이라 바꾸지 않는다 */
 export const FEATURES = {
   search: '종목 검색', stock: '종목 시세', chart: '차트', orderbook: '호가', profile: '종목 상장 정보',
   index: '지수', 'index-chart': '지수 차트',
