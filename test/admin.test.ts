@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { Store } from '../src/store.ts';
 import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
 import { OrderLog } from '../src/audit.ts';
@@ -154,6 +155,38 @@ test('making an invite shows a one-time /l/ link valid for 7 days', async () => 
   assert.ok(html.includes(`${ORIGIN}/l/`));
   assert.ok(html.includes('7일'));
   assert.equal(store.peekInvite(inviteCodeFrom(html))?.user.id, u.id);
+});
+
+test('the invite link page copies the link on a click and says so: one inline script, allowed by its sha256 hash only', async () => {
+  const { store, adminPost } = setup();
+  const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
+  const r = await adminPost(`/admin/users/${u.id}/invite`);
+  const html = await r.text();
+  const link = `${ORIGIN}/l/${inviteCodeFrom(html)}`;
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1, 'one inline script');
+  assert.ok(!/<script[^>]*\ssrc=/.test(html), 'no external script');
+  const hash = createHash('sha256').update(scripts[0][1]).digest('base64');
+  const csp = r.headers.get('content-security-policy') ?? '';
+  assert.ok(csp.includes(`script-src 'sha256-${hash}'`), 'the CSP allows exactly that script');
+  assert.ok(csp.includes("default-src 'none'") && !/script-src[^;]*unsafe/.test(csp), 'nothing else opens');
+  assert.match(scripts[0][1], /navigator\.clipboard\.writeText/, 'copies to the clipboard');
+  assert.ok(!scripts[0][1].includes('/l/'), 'the link is not inside the script');
+  const box = /<p class="token"([^>]*)>([^<]+)<\/p>/.exec(html);
+  assert.ok(box, 'the link box');
+  assert.equal(box![2], link, 'the box holds the link and nothing else, so that is what gets copied');
+  assert.match(box![1], /role="button"/);
+  assert.match(box![1], /tabindex="0"/, 'works from the keyboard');
+  assert.match(box![1], /data-copied="[^"]*전달[^"]*"/, 'the message after a copy says what to do with the link');
+  assert.match(html, /<p[^>]*id="copy-status"[^>]*role="status"/, 'the message is announced');
+  assert.ok(html.includes('누르면 복사됩니다'), 'the page says a click copies');
+});
+
+test('the admin page itself carries no script', async () => {
+  const { adminGet } = setup();
+  const r = await adminGet('/admin');
+  assert.ok(!(await r.text()).includes('<script'));
+  assert.ok(!(r.headers.get('content-security-policy') ?? '').includes('script-src'));
 });
 
 test('recent orders appear on the admin page', async () => {

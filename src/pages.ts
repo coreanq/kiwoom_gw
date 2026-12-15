@@ -65,6 +65,8 @@ table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left}
 code,.token{font-family:ui-monospace,monospace;background:#f4f4f4;padding:2px 4px;border-radius:4px;word-break:break-all}
 .token{display:block;padding:12px;font-size:15px;margin:8px 0}
+.token[role=button]{cursor:pointer}.token[role=button]:focus-visible{outline:3px solid #1c58c9;outline-offset:2px}
+.copied{min-height:1.5em;margin:0 0 8px;font-weight:700;color:#1c58c9}
 `;
 
 /**
@@ -388,12 +390,13 @@ ${orderTable(orders, brokers, false)}`,
 }
 
 /**
- * 통합 키 화면: 키를 누르거나(Enter·Space) 하면 클립보드에 복사하고 "복사되었습니다" 를 알린다.
- * 키 값은 스크립트에 넣지 않고 화면의 글자를 읽는다. CSP 는 이 스크립트의 sha256 만 허용한다 (COPY_SCRIPT_SRC)
+ * 통합 키 화면과 관리 화면의 초대 링크 화면: 값을 누르거나(Enter·Space) 하면 클립보드에 복사하고 "복사되었습니다" 를 알린다.
+ * 복사할 곳은 data-copied 가 붙은 요소 하나이고, 그 속성 값이 "복사되었습니다." 뒤에 붙는 안내다.
+ * 값은 스크립트에 넣지 않고 화면의 글자를 읽는다. CSP 는 이 스크립트의 sha256 만 허용한다 (COPY_SCRIPT_SRC)
  */
-const COPY_SCRIPT = "(function(){var k=document.getElementById('combined-key'),s=document.getElementById('copy-status');"
+export const COPY_SCRIPT = "(function(){var k=document.querySelector('[data-copied]'),s=document.getElementById('copy-status');"
   + "function fail(){s.textContent='자동 복사가 되지 않았습니다. 값을 선택해 직접 복사하세요.'}"
-  + "function copy(){if(!navigator.clipboard){fail();return}navigator.clipboard.writeText(k.textContent).then(function(){s.textContent='복사되었습니다. AI 에이전트의 보안 입력 화면에 붙여 넣으세요.'},fail)}"
+  + "function copy(){if(!navigator.clipboard){fail();return}navigator.clipboard.writeText(k.textContent).then(function(){s.textContent='복사되었습니다. '+k.getAttribute('data-copied')},fail)}"
   + "k.addEventListener('click',copy);k.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();copy()}})})();";
 
 /** CSP script-src 에 넣을 값: 위 스크립트의 해시 */
@@ -410,7 +413,7 @@ export function inviteRevealPage(user: User, broker: RevealBroker, combinedKey: 
     `<main>
 ${mark.tag}<h1>${esc(user.name)}님의 통합 키</h1>
 <p class="lead">AI 에이전트(Muse, Grok Bot 등)의 보안 저장소에 넣을 값입니다. 값을 한 번 누르면 복사됩니다. "복사되었습니다" 가 보이지 않으면 값을 선택해 직접 복사하세요.</p>
-<div class="key" id="combined-key" role="button" tabindex="0" aria-describedby="copy-status">${esc(combinedKey)}</div>
+<div class="key" id="combined-key" role="button" tabindex="0" aria-describedby="copy-status" data-copied="AI 에이전트의 보안 입력 화면에 붙여 넣으세요.">${esc(combinedKey)}</div>
 <p class="copied" id="copy-status" role="status"></p>
 ${texts.keyLayout(account)}
 <p class="caution">이 화면을 닫으면 다시 볼 수 없습니다. 에이전트에 넣을 때까지 이 탭을 열어 두세요.</p>

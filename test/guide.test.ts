@@ -78,6 +78,18 @@ guideTest('reservations: the quantity rule covers them and accepted only means r
   assert.match(usage, /reserved/);
 });
 
+guideTest('the order type rule: ask market or limit before the preview when the user did not say, and never fall back to market', () => {
+  const rule = rules.split('\n- ').find((r) => r.includes('매매 방식'));
+  assert.ok(rule, 'a rule about the order type');
+  assert.match(rule, /매수·매도\(예약 매수·매도 포함\)에서 사용자가 매매 방식\(시장가인지 지정가인지\)을 말하지 않았으면 미리보기 전에 반드시 물어보세요/);
+  assert.match(rule, /가격을 말했으면 지정가/, 'a stated price already answers it');
+  assert.match(rule, /가격을 말하지 않았다고 시장가로 정하지 마세요/, 'no default to market');
+  assert.match(rule, /가격을 빼고 보내면 시장가/, 'why: the command without a price is a market order');
+  assert.match(rule, /지정가[^\n]*가격도 사용자에게 받고[^\n]*현재가로 짐작/, 'the limit price comes from the user');
+  assert.ok(rules.indexOf('매매 방식') > rules.indexOf('수량을 추측하거나'), 'right after the quantity rule');
+  assert.ok(rules.indexOf('매매 방식') < rules.indexOf('--confirm 으로 보낸 명령의 답을 받지 못했으면'));
+});
+
 // ── 구성: 연결 방법 → 명령(용도별) → 안 되는 것 → 오류와 대처 → 최근 추가 ──────────────
 
 const section = (heading: string) => {

@@ -7,7 +7,7 @@
 import type { Broker, Brokers } from './brokers/types.ts';
 import type { DeliverOutcome } from './link-mail.ts';
 import type { MailKind, MailStats } from './mailer.ts';
-import { brokerLabel, consentLabel, esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
+import { brokerLabel, consentLabel, COPY_SCRIPT, esc, kst, layout, MODE_LABELS, modeSelect, PERMISSION_LABELS, permissionBoxes } from './pages.ts';
 import type { Application, Permission, User } from './store.ts';
 
 /** 운영자 메일 결과. nomailer: 메일 발송 설정이 없어 보내지 않음 */
@@ -212,10 +212,12 @@ export function linkCreatedPage(user: User, kind: keyof typeof LINK_PAGES, link:
   return layout(
     p.title,
     `<h1>${esc(user.name)}님 ${p.title}</h1>
-<p class="token">${esc(link)}</p>
-<p>이 링크를 ${esc(user.name)}님에게 보내 주세요. ${esc(validity)} 안에 한 번 쓸 수 있습니다. ${esc(p.what(broker.name))}</p>
+<p class="token" role="button" tabindex="0" aria-describedby="copy-status" data-copied="사용자에게 직접 전달하세요.">${esc(link)}</p>
+<p class="copied" id="copy-status" role="status"></p>
+<p>링크를 누르면 복사됩니다. 이 링크를 ${esc(user.name)}님에게 보내 주세요. ${esc(validity)} 안에 한 번 쓸 수 있습니다. ${esc(p.what(broker.name))}</p>
 <p>링크는 AI 에이전트에게 주지 말고 직접 열라고 전해 주세요.</p>
 <p class="muted">이 화면을 벗어나면 링크를 다시 볼 수 없습니다. 잃어버리면 새로 만드세요. 새로 만들면 이전 링크는 더 쓸 수 없습니다.</p>
-<p><a href="/admin">관리 화면으로</a></p>`,
+<p><a href="/admin">관리 화면으로</a></p>
+<script>${COPY_SCRIPT}</script>`,
   );
 }

@@ -250,7 +250,7 @@ export function createApp(deps: Deps) {
     const broker = brokerHere(u.broker);
     const ttl = linkTtlMs('invite');
     const raw = store.createLink('invite', { userId: u.id }, ttl);
-    return page(c, linkCreatedPage(u, 'invite', `${publicOrigin}/l/${raw}`, validity(ttl), broker));
+    return page(c, linkCreatedPage(u, 'invite', `${publicOrigin}/l/${raw}`, validity(ttl), broker), 200, { copyScript: true });
   });
 
   app.post('/admin/users/:id/suspend', (c) => {
