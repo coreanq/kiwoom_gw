@@ -15,7 +15,7 @@ import { publicRoutes } from './apply.ts';
 import {
   authenticate, AuthError, BROKER_UNAVAILABLE_MESSAGE, modeUnavailableMessage, NO_TOKEN_MESSAGE, requireAnyPermission, requirePermission, requireUnchanged,
 } from './auth.ts';
-import type { OrderLog } from './audit.ts';
+import { parseOrderFilter, type OrderLog } from './audit.ts';
 import { ensureBound, type BindDeps } from './binding.ts';
 import type { Feature } from './brokers/features.ts';
 import type { Ops } from './brokers/ops.ts';
@@ -214,7 +214,12 @@ export function createApp(deps: Deps) {
     store, brokers, publicOrigin, mailer: deps.mailer, verifyTurnstile: deps.verifyTurnstile, operatorContact: deps.operatorContact,
   };
 
-  app.get('/admin', (c) => page(c, adminPage(c.get('adminEmail'), store.listUsers(), orderLog.recent(100), adminTop(adminDeps), brokers, orderLog.countsByUser())));
+  // 주문 기록은 주소의 조건(broker, user, side, outcome, code)에 맞는 것 중 최근 100건
+  app.get('/admin', (c) => {
+    const filter = parseOrderFilter(c.req.query());
+    const { orders, total } = orderLog.search(filter, 100);
+    return page(c, adminPage(c.get('adminEmail'), store.listUsers(), orders, adminTop(adminDeps), brokers, orderLog.countsByUser(), { filter, total, users: orderLog.users() }));
+  });
 
   // 사용자 한 명의 주문 기록 (최근 USER_ORDERS_SHOWN 건). 삭제된 사용자도 기록이 남아 있으면 보인다
   app.get('/admin/users/:id/orders', (c) => {

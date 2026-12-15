@@ -887,7 +887,7 @@ test('each user has their own order log page: only their lines, both brokers of 
   assert.ok(page.includes(`<title>주문 기록: ${a.name}</title>`));
   assert.ok(page.includes('메일 a@example.com · 키움증권 · 모의투자'));
   assert.ok(page.includes('전체 3건 · 접수 1건 · 거절 1건 · <b class="warn">확인 필요 1건</b>'));
-  for (const no of ['A-1', 'A-2', 'A-3']) assert.ok(page.includes(`<td>${no}</td>`), no);
+  for (const no of ['A-1', 'A-2', 'A-3']) assert.ok(page.includes(`<td class="no">${no}</td>`), no);
   assert.ok(!page.includes('B-1') && !page.includes('b@example.com'), "none of the other user's lines");
   assert.ok(page.indexOf('A-3') < page.indexOf('A-2') && page.indexOf('A-2') < page.indexOf('A-1'), 'newest first');
   assert.ok(page.includes('<td>키움</td>') && page.includes('<td>토스</td>'), 'the lines of both brokers');
@@ -918,7 +918,7 @@ test('the order log page of a user needs the admin login, answers 404 for an id 
   assert.equal(gone.status, 200);
   const page = await gone.text();
   assert.ok(page.includes(`<h1>주문 기록: ${a.name}</h1>`), 'the name comes from the lines');
-  assert.ok(page.includes('<b class="warn">삭제된 사용자입니다.</b>') && page.includes('<td>A-1</td>'));
+  assert.ok(page.includes('<b class="warn">삭제된 사용자입니다.</b>') && page.includes('<td class="no">A-1</td>'));
 });
 
 test('OrderLog.forUser gives the newest lines of one user up to the limit with the total, and both readers skip a line that cannot be read', () => {
@@ -941,7 +941,7 @@ test('a user page that shows fewer lines than the user has says how many of the 
   for (let i = 0; i < 501; i++) s.orderLog.append(logLine(a, 'kiwoom', `N-${i}`, 'accepted', T0 + i));
   const page = await (await adminGet(s, `/admin/users/${a.id}/orders`)).text();
   assert.ok(page.includes('전체 501건 중 최근 500건'));
-  assert.ok(page.includes('<td>N-500</td>') && !page.includes('<td>N-0</td>'), 'the oldest line is the one left out');
+  assert.ok(page.includes('<td class="no">N-500</td>') && !page.includes('<td class="no">N-0</td>'), 'the oldest line is the one left out');
 });
 
 // ── 증권사가 늘어도 같은 모양: 화면의 증권사 표시 ─────────

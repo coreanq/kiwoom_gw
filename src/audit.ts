@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { BrokerId, Mode } from './store.ts';
+import { BROKER_IDS, type BrokerId, type Mode } from './store.ts';
 
 /** market 시장가, limit 지정가, limit-ioc 지정가(IOC), best 최유리지정가, best-ioc 최유리지정가(IOC) */
 export type OrderType = 'market' | 'limit' | 'limit-ioc' | 'best' | 'best-ioc';
@@ -39,6 +39,43 @@ export interface OrderEntry {
   originalOrderNo?: string;
   /** 예약주문의 등록일자 (키움 rgst_dt) */
   registeredDate?: string;
+}
+
+export const ORDER_SIDES: readonly OrderEntry['side'][] = ['buy', 'sell', 'cancel', 'modify', 'reserve-buy', 'reserve-sell', 'reserve-cancel'];
+export const ORDER_OUTCOMES: readonly OrderEntry['outcome'][] = ['accepted', 'rejected', 'unknown'];
+
+/** 주문 기록을 고르는 조건. 없는 칸은 가리지 않는다 */
+export interface OrderFilter {
+  broker?: BrokerId;
+  userId?: string;
+  side?: OrderEntry['side'];
+  outcome?: OrderEntry['outcome'];
+  /** 종목코드 (대문자). 같은 것만 */
+  code?: string;
+}
+
+/** 관리 화면 주소의 조건 (broker, user, side, outcome, code). 아는 값이 아니면 그 조건은 없는 것으로 본다 */
+export function parseOrderFilter(q: Record<string, string | undefined>): OrderFilter {
+  const f: OrderFilter = {};
+  const pick = <T extends string>(v: string | undefined, known: readonly T[]) => known.find((k) => k === v);
+  const broker = pick(q.broker, BROKER_IDS);
+  if (broker) f.broker = broker;
+  if (q.user && q.user.length <= 100) f.userId = q.user;
+  const side = pick(q.side, ORDER_SIDES);
+  if (side) f.side = side;
+  const outcome = pick(q.outcome, ORDER_OUTCOMES);
+  if (outcome) f.outcome = outcome;
+  const code = (q.code ?? '').trim().toUpperCase();
+  if (/^[A-Z0-9_.-]{1,20}$/.test(code)) f.code = code;
+  return f;
+}
+
+function matches(o: OrderEntry, f: OrderFilter): boolean {
+  return (f.broker === undefined || (o.broker ?? 'kiwoom') === f.broker)
+    && (f.userId === undefined || o.userId === f.userId)
+    && (f.side === undefined || o.side === f.side)
+    && (f.outcome === undefined || o.outcome === f.outcome)
+    && (f.code === undefined || String(o.code).toUpperCase() === f.code);
 }
 
 export class OrderLog {
@@ -79,6 +116,19 @@ export class OrderLog {
   forUser(userId: string, limit: number): { orders: OrderEntry[]; total: number } {
     const mine = this.all().filter((o) => o.userId === userId);
     return { orders: mine.slice(-limit).reverse(), total: mine.length };
+  }
+
+  /** 조건에 맞는 기록: 최신순으로 limit 건까지, 그리고 맞는 것의 전체 건수 */
+  search(filter: OrderFilter, limit: number): { orders: OrderEntry[]; total: number } {
+    const found = this.all().filter((o) => matches(o, filter));
+    return { orders: found.slice(-limit).reverse(), total: found.length };
+  }
+
+  /** 기록에 나오는 사용자 (삭제된 사용자 포함). 이름은 가장 최근 기록의 것이고, 이름순 */
+  users(): { id: string; name: string }[] {
+    const names = new Map<string, string>();
+    for (const o of this.all()) names.set(o.userId, o.userName);
+    return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   }
 
   /** 사용자 번호마다 기록 건수 (관리 화면의 사용자 카드) */
