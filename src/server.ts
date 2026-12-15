@@ -7,6 +7,7 @@ import { serve } from '@hono/node-server';
 import { makeAccessVerifier } from './access.ts';
 import { createApp } from './app.ts';
 import { OrderLog } from './audit.ts';
+import { StockNames } from './stock-names.ts';
 import { loadConfig } from './config.ts';
 import { purgeAndNotify } from './link-mail.ts';
 import { cloudflareSender, Mailer } from './mailer.ts';
@@ -34,6 +35,7 @@ const mailer = config.email
   : undefined;
 
 const orderLog = new OrderLog(join(config.dataDir, 'orders.jsonl'));
+const stockNames = new StockNames(join(config.dataDir, 'stock-names.json'));
 
 // 키움은 언제나, 토스증권은 TOSS_ENABLED 가 0 이 아니면. 로그에는 증권사 이름만
 const brokers = serverBrokers(config);
@@ -43,6 +45,7 @@ const app = createApp({
   store,
   brokers,
   orderLog,
+  stockNames,
   admin: { verify: makeAccessVerifier(config.access) },
   site: { publicOrigin: config.publicOrigin, serverIp: config.serverIp },
   mailer,

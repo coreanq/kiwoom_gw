@@ -24,6 +24,8 @@ export interface OrderEntry {
    */
   side: 'buy' | 'sell' | 'cancel' | 'modify' | 'reserve-buy' | 'reserve-sell' | 'reserve-cancel';
   code: string;
+  /** 종목명: 주문할 때 서버가 알던 이름 (stock-names.ts). 몰랐으면 없다. 예전 기록 줄에도 없다 */
+  name?: string;
   /** 취소·정정에서 0 = 남은 수량 전부 */
   qty: number;
   /** 매수·매도의 주문 유형. 취소·정정은 null */
@@ -52,9 +54,14 @@ export interface OrderFilter {
   outcome?: OrderEntry['outcome'];
   /** 종목코드 (대문자). 같은 것만 */
   code?: string;
+  /** 종목명의 일부 (대소문자 가리지 않음). 종목 칸에 코드가 아닌 글자를 넣었을 때 */
+  stockName?: string;
 }
 
-/** 관리 화면 주소의 조건 (broker, user, side, outcome, code). 아는 값이 아니면 그 조건은 없는 것으로 본다 */
+/**
+ * 관리 화면 주소의 조건 (broker, user, side, outcome, code). 아는 값이 아니면 그 조건은 없는 것으로 본다.
+ * code 칸은 종목코드 모양(영문·숫자 6자)이면 코드로, 아니면 종목명의 일부로 읽는다
+ */
 export function parseOrderFilter(q: Record<string, string | undefined>): OrderFilter {
   const f: OrderFilter = {};
   const pick = <T extends string>(v: string | undefined, known: readonly T[]) => known.find((k) => k === v);
@@ -65,17 +72,22 @@ export function parseOrderFilter(q: Record<string, string | undefined>): OrderFi
   if (side) f.side = side;
   const outcome = pick(q.outcome, ORDER_OUTCOMES);
   if (outcome) f.outcome = outcome;
-  const code = (q.code ?? '').trim().toUpperCase();
-  if (/^[A-Z0-9_.-]{1,20}$/.test(code)) f.code = code;
+  const stock = (q.code ?? '').trim();
+  if (/^[0-9A-Za-z]{6}$/.test(stock)) f.code = stock.toUpperCase();
+  else if (stock && stock.length <= 40) f.stockName = stock;
   return f;
 }
 
-function matches(o: OrderEntry, f: OrderFilter): boolean {
+/** 종목코드로 지금 아는 종목명을 찾는 것 (기록 줄에 이름이 없을 때) */
+export type NameOf = (code: string) => string | undefined;
+
+function matches(o: OrderEntry, f: OrderFilter, nameOf: NameOf): boolean {
   return (f.broker === undefined || (o.broker ?? 'kiwoom') === f.broker)
     && (f.userId === undefined || o.userId === f.userId)
     && (f.side === undefined || o.side === f.side)
     && (f.outcome === undefined || o.outcome === f.outcome)
-    && (f.code === undefined || String(o.code).toUpperCase() === f.code);
+    && (f.code === undefined || String(o.code).toUpperCase() === f.code)
+    && (f.stockName === undefined || (o.name ?? nameOf(o.code) ?? '').toLowerCase().includes(f.stockName.toLowerCase()));
 }
 
 export class OrderLog {
@@ -118,9 +130,9 @@ export class OrderLog {
     return { orders: mine.slice(-limit).reverse(), total: mine.length };
   }
 
-  /** 조건에 맞는 기록: 최신순으로 limit 건까지, 그리고 맞는 것의 전체 건수 */
-  search(filter: OrderFilter, limit: number): { orders: OrderEntry[]; total: number } {
-    const found = this.all().filter((o) => matches(o, filter));
+  /** 조건에 맞는 기록: 최신순으로 limit 건까지, 그리고 맞는 것의 전체 건수. nameOf: 이름이 없는 줄의 종목명 (종목명 조건에 쓴다) */
+  search(filter: OrderFilter, limit: number, nameOf: NameOf = () => undefined): { orders: OrderEntry[]; total: number } {
+    const found = this.all().filter((o) => matches(o, filter, nameOf));
     return { orders: found.slice(-limit).reverse(), total: found.length };
   }
 

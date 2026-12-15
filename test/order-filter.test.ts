@@ -90,8 +90,9 @@ test('parseOrderFilter: reads the five conditions and drops anything that is not
     parseOrderFilter({ broker: 'toss', user: 'u2', side: 'reserve-buy', outcome: 'unknown', code: ' 005930 ' }),
     { broker: 'toss', userId: 'u2', side: 'reserve-buy', outcome: 'unknown', code: '005930' },
   );
-  assert.deepEqual(parseOrderFilter({ broker: 'nh', side: 'short', outcome: 'ok', code: '<script>' }), {});
-  assert.deepEqual(parseOrderFilter({ code: 'a035720' }), { code: 'A035720' }, 'the code is compared in upper case');
+  assert.deepEqual(parseOrderFilter({ broker: 'nh', side: 'short', outcome: 'ok', code: '' }), {});
+  assert.deepEqual(parseOrderFilter({ code: '<script>' }), { stockName: '<script>' }, 'what is not a code is searched for in the names');
+  assert.deepEqual(parseOrderFilter({ code: '0000j0' }), { code: '0000J0' }, 'the code is compared in upper case');
 });
 
 // ── 관리 화면 ────────────────────────────────────────────

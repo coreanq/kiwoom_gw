@@ -181,6 +181,7 @@ unset GW_TOKEN KIWOOM_APP_KEY KIWOOM_SECRET_KEY
 - `~/kiwoom-gw/data/users.json`: 사용자(증권사 포함), 권한, 토큰 해시, 키 지문, 동의 기록, 신청과 링크, 신청 스위치
 - `~/kiwoom-gw/data/orders.jsonl`: 주문 기록 (메일 주소 포함). 서버가 시작할 때와 하루마다 1년 지난 줄을 지웁니다
 - `~/kiwoom-gw/data/mail.json`: 메일 발송 횟수 (예산 계산용)
+- `~/kiwoom-gw/data/stock-names.json`: 종목코드와 종목명. 사용자의 현재가·종목 검색·잔고 응답에 있던 것을 적어 둔 것이고, 주문 기록의 종목명에 씁니다. 사용자 정보는 없고, 지워도 다시 쌓입니다
 - 모두 권한 600 으로 만들어집니다. 증권사 키·토큰 원문과 계좌번호 원문은 어디에도 저장되지 않습니다 (토스증권 접근 토큰과 계좌 목록은 메모리에만 둡니다).
 - 백업 (Cloud Shell 에서): `bash ~/kiwoom_vm.sh 'tar czf - -C ~/kiwoom-gw data' > ~/kiwoom-gw-data-$(date +%F).tgz`
 - 비밀값(메일 API 토큰, Turnstile 시크릿 키)은 `data` 백업에 들어 있지 않습니다 (pm2 설정에 있음). 설정 파일도 따로 보관하세요.

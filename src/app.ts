@@ -31,6 +31,7 @@ import {
 import type { Mailer } from './mailer.ts';
 import { linkRoutes } from './links.ts';
 import { placeOrder, runPrepared, type OrderTools } from './orders.ts';
+import { StockNames } from './stock-names.ts';
 import { linkCreatedPage } from './admin-pages.ts';
 import {
   adminRoutes, adminTop, brokerMissingMessage, formBroker, modeNotOfferedMessage, NO_BROKER_CHOICE, type AdminDeps,
@@ -57,6 +58,8 @@ export interface Deps {
   brokers: Brokers;
   /** 주문 기록 (주문을 적을 때, 관리 화면에 최근 주문을 보여 줄 때) */
   orderLog: OrderLog;
+  /** 조회 응답에서 배운 종목명 (주문 기록과 관리 화면에 쓴다). 없으면 메모리에만 둔다 */
+  stockNames?: StockNames;
   admin: AdminOptions;
   site: SiteOptions;
   /** 지금 시각(ms). 테스트에서 바꿔 끼운다 (기본 Date.now) */
@@ -166,7 +169,9 @@ export function createApp(deps: Deps) {
   /** 그 사용자의 증권사 메모리(토큰·접속)를 지운다 (정지·키 묶음 해제·삭제) */
   const dropUser = (u: User) => brokers[u.broker]?.dropUser(u.id);
   /** 주문 기록·시계·이중 주문 표: 앱 하나에 하나. 주문 요청 여섯 가지 모두 src/orders.ts 가 이것으로 처리한다 (증권사에는 주지 않는다) */
-  const orderTools: OrderTools = { log: orderLog, now, recentOrders: new Map() };
+  const stockNames = deps.stockNames ?? new StockNames();
+  const nameOf = (code: string) => stockNames.get(code);
+  const orderTools: OrderTools = { log: orderLog, now, recentOrders: new Map(), nameOf };
   const app = new Hono<Env>();
 
   app.get('/health', (c) => c.json({ ok: true }));
@@ -217,8 +222,8 @@ export function createApp(deps: Deps) {
   // 주문 기록은 주소의 조건(broker, user, side, outcome, code)에 맞는 것 중 최근 100건
   app.get('/admin', (c) => {
     const filter = parseOrderFilter(c.req.query());
-    const { orders, total } = orderLog.search(filter, 100);
-    return page(c, adminPage(c.get('adminEmail'), store.listUsers(), orders, adminTop(adminDeps), brokers, orderLog.countsByUser(), { filter, total, users: orderLog.users() }));
+    const { orders, total } = orderLog.search(filter, 100, nameOf);
+    return page(c, adminPage(c.get('adminEmail'), store.listUsers(), orders, adminTop(adminDeps), brokers, orderLog.countsByUser(), { filter, total, users: orderLog.users(), nameOf }));
   });
 
   // 사용자 한 명의 주문 기록 (최근 USER_ORDERS_SHOWN 건). 삭제된 사용자도 기록이 남아 있으면 보인다
@@ -227,7 +232,7 @@ export function createApp(deps: Deps) {
     const user = store.getUser(id) ?? null;
     const { orders, total } = orderLog.forUser(id, USER_ORDERS_SHOWN);
     if (!user && total === 0) return page(c, messagePage('없는 사용자', '없는 사용자이고 주문 기록도 없습니다.'), 404);
-    return page(c, userOrdersPage(user, orders, total, brokers));
+    return page(c, userOrdersPage(user, orders, total, brokers, nameOf));
   });
 
   // 사용자 추가: 폼의 증권사 (칸이 없으면 키움). 그 증권사가 이 서버에 있어야 하고, 모드·권한은 그 증권사에 맞춘다
@@ -418,14 +423,15 @@ export function createApp(deps: Deps) {
     const op = opOf(c, 'search', 'searchStocks');
     requirePermission(c.get('user'), 'info');
     const q = parseSearchQuery(c.req.query('q'));
-    return c.json(await op(ctx(c), q));
+    return c.json(stockNames.learnFrom(await op(ctx(c), q)));
   });
 
   api.get('/stocks/:code', async (c) => {
     const op = opOf(c, 'stock', 'stockInfo');
     requirePermission(c.get('user'), 'info');
     const code = parseCode(c.req.param('code'));
-    return c.json(await op(ctx(c), code));
+    // 응답의 종목명을 배워 둔다 (주문 기록에 쓴다). 현재가·종목 검색·잔고에서만
+    return c.json(stockNames.learnFrom(await op(ctx(c), code)));
   });
 
   api.get('/stocks/:code/chart', async (c) => {
@@ -579,7 +585,7 @@ export function createApp(deps: Deps) {
   api.get('/balance', async (c) => {
     const op = opOf(c, 'balance', 'balance');
     requirePermission(c.get('user'), 'balance');
-    return c.json(await op(ctx(c)));
+    return c.json(stockNames.learnFrom(await op(ctx(c))));
   });
 
   api.get('/cash', async (c) => {

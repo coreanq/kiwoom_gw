@@ -3,7 +3,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { ORDER_OUTCOMES, ORDER_SIDES, type OrderEntry, type OrderFilter } from './audit.ts';
+import { ORDER_OUTCOMES, ORDER_SIDES, type NameOf, type OrderEntry, type OrderFilter } from './audit.ts';
 import { CONNECTOR_NAME, CREDENTIAL_ENV } from './guide.ts';
 import { ORDER_TYPE_INFO } from './input.ts';
 import type { Broker, Brokers } from './brokers/types.ts';
@@ -64,7 +64,7 @@ button{padding:4px 10px;cursor:pointer}
 table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left}
 td,th{white-space:nowrap}td.wrap,td.no,td.kind,td.msg{white-space:normal}
-td.no,td.kind{max-width:19ch;overflow-wrap:anywhere}td.no{min-width:19ch;font-family:ui-monospace,monospace}td.kind{min-width:8em}td.msg{min-width:12em}
+td.no,td.kind{max-width:19ch;overflow-wrap:anywhere}td.no{min-width:19ch;font-family:ui-monospace,monospace}td.kind{min-width:8em}td.msg{min-width:12em}td.stock{white-space:normal;min-width:6em;max-width:11em}
 select{padding:3px 4px}.filter{margin:8px 0 12px;font-size:14px}
 code,.token{font-family:ui-monospace,monospace;background:#f4f4f4;padding:2px 4px;border-radius:4px;word-break:break-all}
 .token{display:block;padding:12px;font-size:15px;margin:8px 0}
@@ -287,7 +287,13 @@ const OUTCOME_LABELS = { accepted: '접수', rejected: '거절', unknown: '<b cl
 const OUTCOME_NAMES: Record<OrderEntry['outcome'], string> = { accepted: '접수', rejected: '거절', unknown: '확인 필요' };
 
 /** who: 사용자·메일 칸을 넣는다 (모든 사용자의 기록. 사용자 이름은 그 사용자의 주문 기록 화면으로 간다). 한 사용자의 화면에서는 뺀다 */
-function orderTable(orders: OrderEntry[], brokers: Brokers, who = true, empty = '아직 주문이 없습니다.'): string {
+/** 종목 칸: 코드, 그 아래에 종목명 (기록 줄에 적힌 이름, 없으면 서버가 지금 아는 이름, 그것도 없으면 코드만) */
+function stockCell(o: OrderEntry, nameOf: NameOf): string {
+  const name = o.name ?? nameOf(o.code);
+  return `<td class="stock">${esc(o.code)}${name ? `<br><span class="muted">${esc(name)}</span>` : ''}</td>`;
+}
+
+function orderTable(orders: OrderEntry[], brokers: Brokers, who = true, empty = '아직 주문이 없습니다.', nameOf: NameOf = () => undefined): string {
   if (orders.length === 0) return `<p class="muted">${empty}</p>`;
   const outcome = OUTCOME_LABELS;
   const amend = (o: OrderEntry) => o.side === 'cancel' || o.side === 'modify';
@@ -295,7 +301,7 @@ function orderTable(orders: OrderEntry[], brokers: Brokers, who = true, empty = 
   const rows = orders
     .map(
       (o) => `<tr><td class="wrap">${esc(kst(o.at))}</td><td>${orderBroker(o, brokers)}</td>${user(o)}<td>${MODE_LABELS[o.mode]}</td>
-<td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td><td>${esc(o.code)}</td><td>${o.side === 'reserve-cancel' ? '-' : amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
+<td>${SIDE_LABELS[o.side] ?? esc(o.side)}</td>${stockCell(o, nameOf)}<td>${o.side === 'reserve-cancel' ? '-' : amend(o) && o.qty === 0 ? '잔량 전부' : esc(o.qty)}</td>
 <td class="kind">${orderKind(o)}</td><td>${outcome[o.outcome]}</td>
 <td class="no">${esc(o.orderNo ?? '')}</td><td class="msg">${esc(o.message)}</td></tr>`,
     )
@@ -308,6 +314,8 @@ export interface OrderLogView {
   filter: OrderFilter;
   total: number;
   users: readonly { id: string; name: string }[];
+  /** 기록 줄에 종목명이 없을 때 쓸 이름 */
+  nameOf?: NameOf;
 }
 
 /** 주문 기록을 골라 보는 양식. 스크립트 없이 GET 으로 관리 화면을 다시 연다 (조건은 주소에 남는다) */
@@ -322,7 +330,7 @@ ${select('broker', '증권사', f.broker, BROKER_IDS.map((id) => [id, BROKER_SHO
 ${select('user', '사용자', f.userId, view.users.map((u) => [u.id, u.name] as const))}
 ${select('side', '구분', f.side, ORDER_SIDES.map((s) => [s, SIDE_LABELS[s]] as const))}
 ${select('outcome', '결과', f.outcome, ORDER_OUTCOMES.map((o) => [o, OUTCOME_NAMES[o]] as const))}
-<label>종목 <input type="text" name="code" value="${esc(f.code ?? '')}" size="8" maxlength="20" placeholder="005930"></label>
+<label>종목 <input type="text" name="code" value="${esc(f.code ?? f.stockName ?? '')}" size="12" maxlength="40" placeholder="005930 또는 이름"></label>
 <button>보기</button>
 </form>`;
 }
@@ -405,7 +413,7 @@ ${html || '<p class="muted">등록된 사용자가 없습니다.</p>'}
 <p class="muted">조건을 골라 "보기" 를 누르면 맞는 주문만 봅니다. 사용자 이름을 누르면 그 사용자의 주문 기록만 봅니다.</p>
 ${orderFilterForm(view)}
 ${found}
-${filtered && orders.length === 0 ? '' : orderTable(orders, brokers)}`,
+${filtered && orders.length === 0 ? '' : orderTable(orders, brokers, true, undefined, view.nameOf)}`,
   );
 }
 
@@ -413,7 +421,7 @@ ${filtered && orders.length === 0 ? '' : orderTable(orders, brokers)}`,
  * 사용자 한 명의 주문 기록. user: 지금 있는 사용자 (삭제된 사용자면 null 이고, 이름은 가장 최근 기록의 것).
  * orders: 최신순으로 보여 줄 것. total: 그 사용자의 전체 건수
  */
-export function userOrdersPage(user: User | null, orders: OrderEntry[], total: number, brokers: Brokers): string {
+export function userOrdersPage(user: User | null, orders: OrderEntry[], total: number, brokers: Brokers, nameOf?: NameOf): string {
   const name = user?.name ?? orders[0]?.userName ?? '';
   const who = user
     ? `메일 ${user.email ? esc(user.email) : '없음'} · ${brokerLabel(brokers, user.broker)} · ${MODE_LABELS[user.mode]} · ${STATUS_LABELS[user.status]}`
@@ -426,7 +434,7 @@ export function userOrdersPage(user: User | null, orders: OrderEntry[], total: n
 <p class="nav"><a href="/admin">관리 화면으로 돌아가기</a></p>
 <p>${who}</p>
 <p>${shown} · 접수 ${n('accepted')}건 · 거절 ${n('rejected')}건 · ${n('unknown') ? `<b class="warn">확인 필요 ${n('unknown')}건</b>` : '확인 필요 0건'}</p>
-${orderTable(orders, brokers, false)}`,
+${orderTable(orders, brokers, false, undefined, nameOf)}`,
   );
 }
 

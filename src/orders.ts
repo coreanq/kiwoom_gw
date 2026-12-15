@@ -16,6 +16,14 @@ export interface OrderTools {
   now: () => number;
   /** 최근 보낸 매수·매도 → 보낸 시각 (같은 주문을 10초 안에 다시 보내지 않게) */
   recentOrders: Map<string, number>;
+  /** 종목코드 → 서버가 아는 종목명 (기록에 같이 적는다). 증권사에 묻지 않는다 */
+  nameOf?: (code: string) => string | undefined;
+}
+
+/** 기록에 적을 종목명 칸: 아는 이름이 있을 때만 */
+function nameField(tools: OrderTools, code: string): { name?: string } {
+  const name = tools.nameOf?.(code);
+  return name ? { name } : {};
 }
 
 /** n: 증권사 짧은 이름 (Broker.shortName) */
@@ -202,6 +210,7 @@ export async function placeOrder<C>(
     broker: port.id,
     side,
     code: order.code,
+    ...nameField(tools, order.code),
     qty: order.qty,
     type: order.type,
     price: order.price,
@@ -287,6 +296,7 @@ export async function runPrepared<C>(port: Broker<C>, ctx: OpCtx<C>, p: Prepared
     broker: port.id,
     side,
     code,
+    ...nameField(tools, code),
     qty,
     type,
     price,
