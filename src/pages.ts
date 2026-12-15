@@ -63,8 +63,14 @@ input[type=text],input[type=email]{padding:4px 6px}
 button{padding:4px 10px;cursor:pointer}
 table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid #eee;padding:4px 6px;text-align:left}
-td,th{white-space:nowrap}td.wrap,td.no,td.kind,td.msg{white-space:normal}
-td.no,td.kind{max-width:19ch;overflow-wrap:anywhere}td.no{min-width:19ch;font-family:ui-monospace,monospace}td.kind{min-width:8em}td.msg{min-width:12em}td.stock{white-space:normal;min-width:6em;max-width:11em}
+.orders td,.orders th{white-space:nowrap}.orders td.wrap,.orders td.no,.orders td.kind,.orders td.msg,.orders td.stock{white-space:normal}
+.list td{vertical-align:top;padding:8px 6px}.list th{white-space:nowrap;background:#f6f7f9}.list tr:hover td{background:#fafbfc}
+.list td.perm label,.apps label,.list button{white-space:nowrap}.list .muted{font-size:12px}.list details{margin:6px 0 0}.list form{margin:2px 0}
+.list input[type=text]{width:8em}.list input[type=email]{width:11em}
+.list td.nw{white-space:nowrap}.signup{width:auto}.signup td,.signup th{padding-right:32px}
+.users td.perm{min-width:15em;max-width:17em}.users td.mail,.apps td.who{overflow-wrap:anywhere;min-width:10em;max-width:14em}.apps td.reason{overflow-wrap:anywhere;min-width:10em}
+.users td.access{min-width:9em}.users td.manage{min-width:14em}.users td.manage details[open]{min-width:20em}.users td.manage details>div{margin:6px 0}
+td.no,td.kind{max-width:19ch;overflow-wrap:anywhere}td.no{min-width:19ch;font-family:ui-monospace,monospace}td.kind{min-width:8em}td.msg{min-width:12em}td.stock{min-width:6em;max-width:11em}
 select{padding:3px 4px}.filter{margin:8px 0 12px;font-size:14px}
 code,.token{font-family:ui-monospace,monospace;background:#f4f4f4;padding:2px 4px;border-radius:4px;word-break:break-all}
 .token{display:block;padding:12px;font-size:15px;margin:8px 0}
@@ -208,43 +214,66 @@ export function nowRealOrders(to: Pick<Broker<any>, 'name' | 'modes'>): string {
 }
 
 /**
- * 사용자 카드. 버튼은 상태에 맞는 것만: 초대 링크는 승인됨·사용 중, 재개는 정지된 사용자, 메일은 메일이 있는 사용자.
- * 메일 넣기는 메일 없는 사용자. 키 묶음 해제 옆에 키 다툼을 푸는 방법.
+ * 동의 칸에 쓰는 짧은 표시: 없음, 어느 판, 옛 판이면 다시 동의 필요 (온전한 문장은 consentLabel 이고 "더 보기" 안에 있다)
+ */
+function consentShort(consent: Consent | null, owner: BrokerId, brokers: Brokers): string {
+  if (!consent || (consent.broker ?? 'kiwoom') !== owner) return '<b class="warn">없음</b>';
+  const notice = brokers[owner]?.notice;
+  if (!notice) return `${esc(consent.version)} 판 <span class="muted">(판 확인 못 함)</span>`;
+  return `${esc(consent.version)} 판${consent.version === notice.version ? '' : ' <b class="warn">다시 동의 필요</b>'}`;
+}
+
+/** 사용자 표의 머리 줄 (userRow 의 칸과 같은 차례) */
+const USER_HEADS = ['이름', '메일', '모드', '상태', '권한', '동의', '접속', '관리'];
+
+/**
+ * 사용자 표의 한 줄. 버튼은 상태에 맞는 것만: 초대 링크는 승인됨·사용 중, 재개는 정지된 사용자, 메일은 메일이 있는 사용자.
+ * 메일 넣기는 메일 없는 사용자. 늘 쓰는 버튼(초대 링크, 정지·재개)은 관리 칸에 바로 두고, 나머지는 "더 보기" 로 접는다
+ * (동의 문장, 동의·재발급 메일, 키 묶음 해제와 키 다툼을 푸는 방법, 삭제, 증권사 바꾸기).
+ * 폼은 칸 하나 안에서 열고 닫는다: 이름·모드·권한은 이름 칸의 빈 폼(edit-…)에 form 속성으로 잇는다.
  * 모드·권한은 그 사용자의 증권사가 주는 것만 (증권사가 이 서버에 없으면 전부 보이지만 저장은 거절된다)
  */
-function userCard(u: User, brokers: Brokers, orderCount: number): string {
+function userRow(u: User, brokers: Brokers, orderCount: number): string {
   const broker = brokers[u.broker];
   const id = esc(u.id);
   const orders = `<a href="${esc(userOrdersPath(u.id))}">주문 기록 ${orderCount}건</a>`;
-  // 증권사 바꾸기는 접어 둔다: 바꿀 수 있는 증권사마다 폼이 하나라, 증권사가 늘어도 카드가 길어지지 않는다
+  // 증권사 바꾸기: 바꿀 수 있는 증권사마다 폼이 하나
   const switches = switchForms(u, brokers);
   const others = Object.values(brokers).filter((b): b is Broker<any> => !!b && b.id !== u.broker).map((b) => b.name).join(', ');
   const editForm = `edit-${id}`;
   const action = (path: string, label: string, extra = '') =>
     `<form class="inline" method="post" action="/admin/users/${id}/${path}">${extra}<button>${label}</button></form>`;
-  const emailForm = !u.email
-    ? `<form class="row" method="post" action="/admin/users/${id}/email"><input type="email" name="email" placeholder="메일 주소" required maxlength="254"> <button>메일 넣기</button></form>`
-    : '';
-  return `<div class="card">
-  <form id="${editForm}" method="post" action="/admin/users/${id}"></form>
-  <div class="row"><input type="text" name="name" value="${esc(u.name)}" form="${editForm}" required maxlength="40">
-    ${modeSelect(u.mode, editForm, broker?.modes)}
-    <span>${brokerLabel(brokers, u.broker)}</span>
-    <span>${STATUS_LABELS[u.status]}</span></div>
-  <div class="row">메일 ${u.email ? esc(u.email) : '없음'} · ${consentLabel(u.consent, u.broker, brokers)}</div>
-  <div class="row">${permissionBoxes(u.permissions, editForm, broker?.permissions)} <button form="${editForm}">권한 저장</button></div>
-  <div class="row muted">접속 토큰 ${u.tokenHash ? '발급됨' : '아직 없음'} · ${esc(broker?.shortName ?? BROKER_SHORT_NAMES[u.broker])} 키 ${u.keyPin ? '묶임' : '안 묶임'} · 최근 사용 ${esc(kst(u.lastUsedAt))} · ${orders}</div>
-  ${emailForm}
-  <div class="row">
-    ${u.status === 'approved' || u.status === 'active' ? action('invite', '초대 링크 만들기') : ''}
-    ${u.status === 'suspended' ? action('resume', '재개') : action('suspend', '정지')}
-    ${u.keyPin ? `${action('unpin', '키 묶음 해제')} <span class="muted">키 다툼이면 잘못 가진 사용자를 삭제하거나, 정지한 뒤 키 묶음 해제하세요. 묶음 해제만 하면 그 사용자가 다음 요청에서 키를 다시 묶습니다.</span>` : ''}
-    ${u.email ? action('consent-mail', '동의 메일') : ''}
-    ${u.email && u.status === 'active' ? action('reissue-mail', '재발급 메일') : ''}
-    ${action('delete', '삭제', '<label class="muted"><input type="checkbox" name="confirm" required> 삭제 확인</label> ')}
-  </div>
-  ${switches ? `<details><summary>증권사 바꾸기 (${esc(others)})</summary>\n  ${switches}\n  </details>` : ''}
-</div>`;
+  const mail = u.email
+    ? esc(u.email)
+    : `<form method="post" action="/admin/users/${id}/email"><input type="email" name="email" placeholder="메일 주소" required maxlength="254"> <button>메일 넣기</button></form>`;
+  const more = [
+    `<div class="muted">${consentLabel(u.consent, u.broker, brokers)}</div>`,
+    u.email ? action('consent-mail', '동의 메일') : '',
+    u.email && u.status === 'active' ? action('reissue-mail', '재발급 메일') : '',
+    u.keyPin ? `<div>${action('unpin', '키 묶음 해제')} <span class="muted">키 다툼이면 잘못 가진 사용자를 삭제하거나, 정지한 뒤 키 묶음 해제하세요. 묶음 해제만 하면 그 사용자가 다음 요청에서 키를 다시 묶습니다.</span></div>` : '',
+    `<div>${action('delete', '삭제', '<label class="muted"><input type="checkbox" name="confirm" required> 삭제 확인</label> ')}</div>`,
+    switches ? `<div><span class="muted">증권사 바꾸기 (${esc(others)})</span>\n  ${switches}</div>` : '',
+  ].filter(Boolean).join('\n    ');
+  return `<tr id="user-${id}">
+  <td><form id="${editForm}" method="post" action="/admin/users/${id}"></form><input type="text" name="name" value="${esc(u.name)}" form="${editForm}" required maxlength="40"></td>
+  <td class="mail">${mail}</td>
+  <td>${modeSelect(u.mode, editForm, broker?.modes)}</td>
+  <td class="nw">${STATUS_LABELS[u.status]}</td>
+  <td class="perm">${permissionBoxes(u.permissions, editForm, broker?.permissions)} <button form="${editForm}">권한 저장</button></td>
+  <td class="nw">${consentShort(u.consent, u.broker, brokers)}</td>
+  <td class="muted access">접속 토큰 ${u.tokenHash ? '발급됨' : '아직 없음'} · ${esc(broker?.shortName ?? BROKER_SHORT_NAMES[u.broker])} 키 ${u.keyPin ? '묶임' : '안 묶임'}<br>최근 사용 ${esc(kst(u.lastUsedAt))}<br>${orders}</td>
+  <td class="manage">${u.status === 'approved' || u.status === 'active' ? `${action('invite', '초대 링크 만들기')} ` : ''}${u.status === 'suspended' ? action('resume', '재개') : action('suspend', '정지')}
+    <details><summary>더 보기</summary>
+    ${more}
+    </details></td>
+</tr>`;
+}
+
+/** 그 증권사 구역의 사용자 표 */
+function usersTable(users: User[], brokers: Brokers, orderCounts: ReadonlyMap<string, number>): string {
+  return `<div class="scroll"><table class="list users"><tr>${USER_HEADS.map((h) => `<th>${h}</th>`).join('')}</tr>
+${users.map((u) => userRow(u, brokers, orderCounts.get(u.id) ?? 0)).join('\n')}
+</table></div>`;
 }
 
 /** 사용자 추가: 이 서버의 증권사마다 폼 하나 (그 증권사의 모드·권한, 숨은 증권사 칸) */
@@ -306,7 +335,7 @@ function orderTable(orders: OrderEntry[], brokers: Brokers, who = true, empty = 
 <td class="no">${esc(o.orderNo ?? '')}</td><td class="msg">${esc(o.message)}</td></tr>`,
     )
     .join('');
-  return `<div class="scroll"><table><tr><th>시각(KST)</th><th>증권사</th>${who ? '<th>사용자</th><th>메일</th>' : ''}<th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table></div>`;
+  return `<div class="scroll"><table class="orders"><tr><th>시각(KST)</th><th>증권사</th>${who ? '<th>사용자</th><th>메일</th>' : ''}<th>모드</th><th>구분</th><th>종목</th><th>수량</th><th>유형</th><th>결과</th><th>주문번호</th><th>메시지</th></tr>${rows}</table></div>`;
 }
 
 /** 관리 화면의 주문 기록에 건 조건과 그 결과. total: 조건에 맞는 전체 건수. users: 고를 수 있는 사용자 (기록에 나오는 사람) */
@@ -336,7 +365,7 @@ ${select('outcome', '결과', f.outcome, ORDER_OUTCOMES.map((o) => [o, OUTCOME_N
 }
 
 /**
- * 관리 화면의 사용자 구역: 증권사마다 하나 (그 증권사의 사용자 카드, 끝에 그 증권사의 사용자 추가).
+ * 관리 화면의 사용자 구역: 증권사마다 하나 (그 증권사의 사용자 표, 끝에 그 증권사의 사용자 추가).
  * 이 서버에 없는 증권사는 그 증권사의 사용자가 있을 때만 구역이 나오고, 사용자 추가는 없다
  */
 function brokerSections(users: User[], brokers: Brokers, orderCounts: ReadonlyMap<string, number>): { nav: string[]; html: string } {
@@ -351,7 +380,7 @@ function brokerSections(users: User[], brokers: Brokers, orderCounts: ReadonlyMa
     nav.push(`<a href="#broker-${id}">${esc(b?.name ?? BROKER_SHORT_NAMES[id])} ${count}</a>`);
     sections.push(`<section id="broker-${id}">
 <h3>${brokerLabel(brokers, id)}<span class="muted">${count}${suspended ? ` (정지 ${suspended}명)` : ''}</span></h3>
-${mine.map((u) => userCard(u, brokers, orderCounts.get(u.id) ?? 0)).join('') || '<p class="muted">이 증권사의 사용자가 없습니다.</p>'}
+${mine.length > 0 ? usersTable(mine, brokers, orderCounts) : '<p class="muted">이 증권사의 사용자가 없습니다.</p>'}
 ${b ? createForm(b) : ''}
 </section>`);
   }

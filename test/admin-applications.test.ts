@@ -119,18 +119,18 @@ function linkOnPage(html: string): string {
   return x[1];
 }
 
-/** 관리 화면에서 그 사용자의 카드 (다음 카드 앞까지) */
+/** 관리 화면의 사용자 표에서 그 사용자의 줄 */
 function cardOf(html: string, id: string): string {
-  const card = html.split('<div class="card').find((part) => part.startsWith('">') && part.includes(`action="/admin/users/${id}"`));
-  assert.ok(card, `card for ${id}`);
-  return card;
+  const start = html.indexOf(`<tr id="user-${id}">`);
+  assert.ok(start >= 0, `row for ${id}`);
+  return html.slice(start, html.indexOf('</tr>', start));
 }
 
-/** 관리 화면에서 그 메일의 신청 카드 (다음 카드 앞까지) */
+/** 관리 화면의 신청 표에서 그 메일의 줄 */
 function applicationCardOf(html: string, email: string): string {
-  const card = html.split('<div class="card').find((part) => part.startsWith(' app">') && part.includes(email));
-  assert.ok(card, `application card for ${email}`);
-  return card;
+  const row = html.split('<tr class="app"').slice(1).map((part) => part.split('</tr>')[0]).find((part) => part.includes(email));
+  assert.ok(row, `application row for ${email}`);
+  return row;
 }
 
 async function until(cond: () => boolean, ms = 2000) {
@@ -565,7 +565,7 @@ test('the user card shows one label per status and the consent', async () => {
   assert.doesNotMatch(html, /충돌|중복 의심|기존 사용자|키 다시 넣기/, 'no markers from the removed overlap rules');
 
   const old = cardOf(html, 'old');
-  assert.match(old, /메일 없음/);
+  assert.match(old, /<button>메일 넣기<\/button>/, 'no address: the mail cell asks for one');
   assert.ok(old.includes('고지 동의 없음 (초대 링크나 동의 메일의 체크 박스에서 받습니다)'), 'no consent: says where it is taken');
   assert.match(old, /name="email"/, 'a user without an address gets the email form');
   assert.match(old, /<input type="email" name="email" placeholder="메일 주소" required/, 'an empty field, no value to fill in');
@@ -620,14 +620,13 @@ test('the applications list shows confirmed applications first, everything escap
 test('sign-up switch: on and off, and whether sign-up is really open with the missing conditions by name', async () => {
   const s = setup({ contact: false });
   let html = await s.adminHtml();
-  assert.match(html, /스위치 꺼짐/);
-  assert.match(html, /지금 신청: 받지 않음/);
+  assert.match(html, /<td>키움증권<\/td><td><b>받지 않음<\/b>.*?<\/td><td>꺼짐<\/td>/, 'the Kiwoom row: closed, switch off');
   assert.match(html, /빠진 것: OPERATOR_CONTACT, 스위치/);
 
   assert.equal((await s.post('/admin/apply/open', { open: 'on' })).status, 303);
   assert.equal(s.store.meta().applyOpen, true);
   html = await s.adminHtml();
-  assert.match(html, /스위치 켜짐/);
+  assert.match(html, /<td>키움증권<\/td><td>.*?<\/td><td>켜짐<\/td>/, 'the Kiwoom row: switch on');
   assert.match(html, /빠진 것: OPERATOR_CONTACT</);
 
   assert.equal((await s.post('/admin/apply/open', { open: 'maybe' })).status, 400);
@@ -643,7 +642,7 @@ test('sign-up switch: on and off, and whether sign-up is really open with the mi
   const open = setup();
   open.store.setMeta({ applyOpen: true });
   html = await open.adminHtml();
-  assert.match(html, /지금 신청: 받는 중/);
+  assert.match(html, /<td>키움증권<\/td><td><b>받는 중<\/b><\/td>/);
   assert.doesNotMatch(html, /빠진 것/);
   assert.ok(!html.includes(CONTACT));
 });

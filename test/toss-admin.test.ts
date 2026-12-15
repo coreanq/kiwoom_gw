@@ -183,11 +183,11 @@ function consentForm(items: readonly { id: string }[]): Form {
   return f;
 }
 
+/** 관리 화면의 사용자 표에서 그 사용자의 줄 */
 function cardOf(html: string, id: string): string {
-  const start = html.indexOf(`action="/admin/users/${id}"`);
-  assert.ok(start >= 0, `card of ${id}`);
-  const end = html.indexOf('<div class="card">', start);
-  return html.slice(start, end < 0 ? undefined : end);
+  const start = html.indexOf(`<tr id="user-${id}">`);
+  assert.ok(start >= 0, `row of ${id}`);
+  return html.slice(start, html.indexOf('</tr>', start));
 }
 
 // ── 증권사 바꾸기 ──────────────────────────────────────
@@ -433,7 +433,7 @@ test('the Toss apply switch opens and closes Toss on the public form; a bad valu
   const s = setup();
   s.store.setMeta({ applyOpen: true });
   assert.equal(s.store.meta().tossApplyOpen, false);
-  assert.ok((await s.adminHtml()).includes('토스증권 신청: 받지 않음'));
+  assert.ok((await s.adminHtml()).includes('<td>토스증권</td><td><b>받지 않음</b>'));
   assert.equal((await s.post('/admin/apply/toss', { open: 'on' }, 'https://evil.test')).status, 403);
   assert.equal((await s.post('/admin/apply/toss', { open: 'maybe' })).status, 400);
   assert.equal(s.store.meta().tossApplyOpen, false);
@@ -441,7 +441,7 @@ test('the Toss apply switch opens and closes Toss on the public form; a bad valu
 
   assert.equal((await s.post('/admin/apply/toss', { open: 'on' })).status, 303);
   assert.equal(s.store.meta().tossApplyOpen, true);
-  assert.ok((await s.adminHtml()).includes('토스증권 신청: 받는 중'));
+  assert.ok((await s.adminHtml()).includes('<td>토스증권</td><td><b>받는 중</b></td>'));
   assert.ok((await (await s.app.request('/apply?broker=toss')).text()).includes('<button>토스증권으로 신청하기</button>'));
   assert.equal((await s.post('/admin/apply/toss', { open: 'off' })).status, 303);
   assert.equal(s.store.meta().tossApplyOpen, false);
@@ -454,10 +454,10 @@ test('the Toss apply switch opens and closes Toss on the public form; a bad valu
   assert.ok((await on.text()).includes('토스증권이 이 서버에 연결되어 있지 않아 토스 신청을 켤 수 없습니다.'));
   assert.equal(only.store.meta().tossApplyOpen, false);
   only.store.setMeta({ tossApplyOpen: true }); // 예전에 켜 둔 값
-  assert.match(await only.adminHtml(), /토스증권 신청: 받지 않음<\/b> <span class="muted">\(토스증권 연결 없음\)<\/span>/);
+  assert.match(await only.adminHtml(), /<td>토스증권<\/td><td><b>받지 않음<\/b> <span class="muted">\(토스증권 연결 없음\)<\/span>/);
   assert.equal((await only.post('/admin/apply/toss', { open: 'off' })).status, 303);
   assert.equal(only.store.meta().tossApplyOpen, false);
-  assert.match(await setup().adminHtml(), /토스증권 신청: 받지 않음<\/b> <span class="muted">\(신청 받기가 닫혀 있음, 토스 신청 스위치 꺼짐\)<\/span>/);
+  assert.match(await setup().adminHtml(), /<td>토스증권<\/td><td><b>받지 않음<\/b> <span class="muted">\(신청 받기가 닫혀 있음, 토스 신청 스위치 꺼짐\)<\/span>/);
 });
 
 test('GET on the new admin routes changes nothing', async () => {
@@ -484,7 +484,7 @@ test('the admin page shows each user\'s broker, its modes and permissions, a swi
   const html = await s.adminHtml();
 
   const kc = cardOf(html, k.id);
-  assert.ok(kc.includes('<span>키움증권</span>'));
+  assert.ok(sectionOf(html, 'kiwoom').includes(`<tr id="user-${k.id}">`) && !sectionOf(html, 'toss').includes(`<tr id="user-${k.id}">`), 'in the table of their broker');
   assert.match(kc, /<option value="mock" selected>모의투자<\/option><option value="real">실전투자<\/option>/);
   assert.match(kc, /value="condition"/);
   assert.ok(kc.includes('키움 키 묶임'));
@@ -492,7 +492,7 @@ test('the admin page shows each user\'s broker, its modes and permissions, a swi
   assert.ok(kc.includes('<button>토스증권으로 바꾸기</button>'));
 
   const tc = cardOf(html, t.id);
-  assert.ok(tc.includes('<span>토스증권</span>'));
+  assert.ok(sectionOf(html, 'toss').includes(`<tr id="user-${t.id}">`) && !sectionOf(html, 'kiwoom').includes(`<tr id="user-${t.id}">`), 'in the table of their broker');
   assert.match(tc, /<select name="mode" form="edit-[^"]+"><option value="real" selected>실전투자<\/option><\/select>/, 'only the mode Toss offers');
   assert.doesNotMatch(tc, /value="condition"/, 'no condition on Toss');
   assert.ok(tc.includes('토스 키 안 묶임'));
@@ -503,10 +503,10 @@ test('the admin page shows each user\'s broker, its modes and permissions, a swi
   assert.ok(html.includes('<input type="hidden" name="broker" value="toss">'));
 
   const app = html.slice(html.indexOf('apply@example.com'));
-  assert.match(app, /토스증권 · 희망 실전투자/);
+  assert.match(app, /<td class="nw">토스증권<\/td>\s*<td class="nw">희망 실전투자/);
   assert.match(app.slice(0, app.indexOf('/reject"')), /<select name="mode"><option value="real" selected>실전투자<\/option><\/select>/);
 
-  assert.ok(html.includes('<th>증권사</th>'));
+  assert.ok(html.includes('<th>시각(KST)</th><th>증권사</th>'), 'the order log has a broker column');
   assert.match(html, /<td>키움<\/td>/);
   assert.match(html, /<td>토스<\/td>/);
 });
@@ -968,15 +968,17 @@ test('on a server with more than one broker the key, consent and application-rec
   for (const html of [oldKey, oldConsent]) assert.ok(!html.includes('class="broker-tag"'), 'no broker mark with one broker');
 });
 
-test('the broker switch forms of a user card are folded under one line that names the other brokers, and a server with one broker has no such line', async () => {
+test('the broker switch forms of a user row are folded under "더 보기" with a line that names the other brokers, and a server with one broker has no such line', async () => {
   const s = setup();
   const { user: k } = s.user('kiwoom');
-  const card = cardOf(await s.adminHtml(), k.id);
-  const fold = card.indexOf('<details><summary>증권사 바꾸기 (토스증권)</summary>');
+  const row = cardOf(await s.adminHtml(), k.id);
+  const fold = row.indexOf('<details><summary>더 보기</summary>');
   assert.ok(fold >= 0, 'the fold');
-  const form = card.indexOf(`action="/admin/users/${k.id}/broker"`);
-  assert.ok(form > fold && form < card.indexOf('</details>'), 'the switch form is inside the fold');
+  const line = row.indexOf('증권사 바꾸기 (토스증권)');
+  const form = row.indexOf(`action="/admin/users/${k.id}/broker"`);
+  assert.ok(line > fold && form > line && form < row.indexOf('</details>'), 'the line and the switch form are inside the fold');
   const only = setup({ only: 'kiwoom' });
   const { user: k2 } = only.user('kiwoom');
-  assert.ok(!cardOf(await only.adminHtml(), k2.id).includes('<details>'));
+  const alone = cardOf(await only.adminHtml(), k2.id);
+  assert.ok(!alone.includes('증권사 바꾸기') && !alone.includes('/broker"'));
 });

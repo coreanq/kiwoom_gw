@@ -768,7 +768,7 @@ test('docs/deploy.md: what a TOSS_ENABLED=0 server shows, how to turn Toss on la
   assert.doesNotMatch(hold, /관리 화면이 지금처럼 키움증권만/, 'the admin page still shows the Toss rows');
   assert.match(hold, /사용법과 신청서는 키움증권만의 것/);
   assert.match(hold, /`\/recover`, `\/privacy`, `\/admin` 의 제목은 "키움 중계 서버" 그대로/);
-  assert.match(hold, /"토스증권 신청: 받지 않음" 의 이유에 "토스증권 연결 없음"/);
+  assert.match(hold, /토스증권 줄은 "받지 않음" 이고 그 이유에 "토스증권 연결 없음"/);
   assert.match(hold, /"토스 신청 받기 켜기" 버튼과 "사용자 추가 \(토스증권\)" 칸은 없습니다/);
   assert.match(s, /나중에 토스증권을 켜려면[^\n]*`TOSS_ENABLED: '1'` 로 바꾸고 `bash ~\/kiwoom-gw\/deploy\/vm-install\.sh restart`/);
   assert.match(s, /나중에 토스증권을 켜려면[^\n]*`pm2 restart kiwoom-gw`[^\n]*읽지 않을 수/);

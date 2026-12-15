@@ -465,7 +465,7 @@ test('the admin order log shows cancels and modifies as 취소 and 정정, and o
   orderLog.append({ ...common, at: '2026-12-09T01:02:00.000Z', side: 'cancel', qty: 0, type: null, price: null, orderNo: '0000102', originalOrderNo: '0000101' });
   orderLog.append({ ...common, at: '2026-12-09T01:03:00.000Z', side: 'modify', qty: 5, type: null, price: 74000, orderNo: '0000103', originalOrderNo: '0000100' });
   const html = await (await app.request('/admin', { headers: { 'cf-access-jwt-assertion': 'good' } })).text();
-  const rows = html.split('<tr>').slice(2);
+  const rows = html.split('<h2 id="orders">')[1].split('<tr>').slice(2);
   assert.equal(rows.length, 4);
   const [modify, cancel, ioc, market] = rows;
   assert.match(market, /매수[\s\S]*시장가/);
@@ -542,7 +542,7 @@ test('the admin order log shows the email, and lines written before the email fi
   appendFileSync(join(dir, 'orders.jsonl'), `${JSON.stringify({ ...common, at: '2026-12-09T01:00:00.000Z' })}\n`); // email 필드 없는 예전 줄
   orderLog.append({ ...common, at: '2026-12-09T01:01:00.000Z', email: '<b>x</b>@example.com', orderNo: '0000101' });
   const html = await (await app.request('/admin', { headers: { 'cf-access-jwt-assertion': 'good' } })).text();
-  const rows = html.split('<tr>').slice(2);
+  const rows = html.split('<h2 id="orders">')[1].split('<tr>').slice(2);
   assert.equal(rows.length, 2);
   assert.match(rows[0], /&lt;b&gt;x&lt;\/b&gt;@example\.com/, 'escaped');
   assert.doesNotMatch(rows[0], /<b>x<\/b>/);

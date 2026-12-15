@@ -53,26 +53,23 @@ const MAIL_KIND_LABELS: Record<MailKind, string> = { confirm: '신청 확인', r
 export function signupSection(v: SignupView): string {
   const open = v.blockers.length === 0;
   return `<h2>신청 받기</h2>
-<div class="card">
-  <div class="row"><b>지금 신청: ${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="warn">빠진 것: ${v.blockers.map(esc).join(', ')}</span>`}</div>
-  <div class="row">스위치 ${v.switchOn ? '켜짐' : '꺼짐'}
-    <form class="inline" method="post" action="/admin/apply/open"><input type="hidden" name="open" value="${v.switchOn ? 'off' : 'on'}"><button>${v.switchOn ? '신청 받기 끄기' : '신청 받기 켜기'}</button></form></div>
-${tossRows(v.toss)}
-</div>
+<div class="scroll"><table class="list signup"><tr><th>증권사</th><th>신청</th><th>스위치</th><th>바꾸기</th></tr>
+<tr><td>키움증권</td><td><b>${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="warn">빠진 것: ${v.blockers.map(esc).join(', ')}</span>`}</td><td>${v.switchOn ? '켜짐' : '꺼짐'}</td><td><form class="inline" method="post" action="/admin/apply/open"><input type="hidden" name="open" value="${v.switchOn ? 'off' : 'on'}"><button>${v.switchOn ? '신청 받기 끄기' : '신청 받기 켜기'}</button></form></td></tr>
+${tossRow(v.toss)}
+</table></div>
+<p class="muted">키움증권 신청을 끄면 공개 신청서가 닫혀 토스증권 신청도 받지 않습니다. 토스증권 신청을 받는 중이면 공개 신청서에서 키움증권과 토스증권 중 하나를 고릅니다. 토스증권 신청을 끄면 키움증권만 받고, 이미 들어온 토스증권 신청은 그대로 승인할 수 있습니다.</p>
 <h2>메일 발송</h2>
 ${v.mail ? mailCard(v.mail) : '<p class="muted">메일 발송 설정 없음</p>'}`;
 }
 
-/** 토스증권 공개 신청: 받는지, 받지 않는 이유, 스위치. 켜고 끄는 것은 운영자 스위치뿐이고 기본은 꺼짐 */
-function tossRows(t: SignupView['toss']): string {
+/** 토스증권 공개 신청 줄: 받는지, 받지 않는 이유, 스위치. 켜고 끄는 것은 운영자 스위치뿐이고 기본은 꺼짐 */
+function tossRow(t: SignupView['toss']): string {
   const open = t.reasons.length === 0;
   // 토스가 이 서버에 없으면 켜기 버튼은 없다 (켜지지 않는다). 켜져 있으면 끄기 버튼은 언제나
   const button = t.switchOn || t.connected
-    ? `\n    <form class="inline" method="post" action="/admin/apply/toss"><input type="hidden" name="open" value="${t.switchOn ? 'off' : 'on'}"><button>${t.switchOn ? '토스 신청 받기 끄기' : '토스 신청 받기 켜기'}</button></form>`
+    ? `<form class="inline" method="post" action="/admin/apply/toss"><input type="hidden" name="open" value="${t.switchOn ? 'off' : 'on'}"><button>${t.switchOn ? '토스 신청 받기 끄기' : '토스 신청 받기 켜기'}</button></form>`
     : '';
-  return `  <div class="row"><b>토스증권 신청: ${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="muted">(${t.reasons.map(esc).join(', ')})</span>`}</div>
-  <div class="row">토스 신청 스위치 ${t.switchOn ? '켜짐' : '꺼짐'}${button}
-    <span class="muted">받는 중이면 공개 신청서에서 키움증권과 토스증권 중 하나를 고릅니다. 끄면 키움증권만 받고, 이미 들어온 토스증권 신청은 그대로 승인할 수 있습니다.</span></div>`;
+  return `<tr><td>토스증권</td><td><b>${open ? '받는 중' : '받지 않음'}</b>${open ? '' : ` <span class="muted">(${t.reasons.map(esc).join(', ')})</span>`}</td><td>${t.switchOn ? '켜짐' : '꺼짐'}</td><td>${button}</td></tr>`;
 }
 
 /** 종류별 오늘 보낸 수와 남은 양. 신청 확인·재발급은 월 한도와 429 차단에도 걸리고, 운영자 발송은 하루 한도만 본다 */
@@ -96,47 +93,54 @@ ${rows}
 ${blocked}</div>`;
 }
 
-function applicationInfo(a: Application, state: string, brokers: Brokers): string {
-  return `  <div class="row"><b>${esc(a.name)}</b> ${esc(a.email)} <span class="muted">${state}</span></div>
-  <div class="row muted">${brokerLabel(brokers, a.broker)} · 희망 ${MODE_LABELS[a.mode]} · ${permissionList(a.permissions)} · ${consentLabel(a.consent, a.broker, brokers)} · 신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? ` · 메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</div>
-  <div class="row">사유: ${esc(a.reason)}</div>`;
-}
-
 /** 승인 폼: 신청한 증권사의 모드·권한만 (신청한 값으로 채워 둠). 그 증권사가 이 서버에 없으면 승인하지 못한다는 안내 */
 function approveForm(a: Application, broker: Broker<any> | undefined): string {
-  if (!broker) return '  <div class="row warn">이 서버에 연결되지 않은 증권사의 신청이라 승인할 수 없습니다. 거절하거나, 그 증권사를 서버에 연결한 뒤 승인하세요.</div>';
+  if (!broker) return '<div class="warn">이 서버에 연결되지 않은 증권사의 신청이라 승인할 수 없습니다. 거절하거나, 그 증권사를 서버에 연결한 뒤 승인하세요.</div>';
   const mode = broker.modes.includes(a.mode) ? a.mode : broker.modes[0];
-  return `  <form method="post" action="/admin/applications/${esc(a.id)}/approve"><div class="row">${modeSelect(mode, undefined, broker.modes)} ${permissionBoxes(a.permissions, undefined, broker.permissions)} <button>승인</button></div></form>`;
+  return `<form method="post" action="/admin/applications/${esc(a.id)}/approve">${modeSelect(mode, undefined, broker.modes)} ${permissionBoxes(a.permissions, undefined, broker.permissions)} <button>승인</button></form>`;
 }
 
-/** 확인 대기: 모드·권한(신청한 값으로 채워 둠)을 정해 승인, 또는 거절 */
-function pendingCard(a: Application, brokers: Brokers): string {
+/** 신청 표의 머리 줄 (applicationRow 의 칸과 같은 차례) */
+const APPLICATION_HEADS = ['신청자', '상태', '증권사', '희망', '동의·시각', '사유', '처리'];
+
+/**
+ * 신청 표의 한 줄. 확인 대기: 처리 칸에서 모드·권한(신청한 값으로 채워 둠)을 정해 승인, 또는 거절.
+ * 메일 확인 전: 보기만 한다 (주소 소유가 확인되지 않았다. 24시간 뒤 저절로 지워진다)
+ */
+function applicationRow(a: Application, brokers: Brokers): string {
   const id = esc(a.id);
-  return `<div class="card app">
-${applicationInfo(a, '확인 대기', brokers)}
-${approveForm(a, brokers[a.broker])}
-  <div class="row"><form class="inline" method="post" action="/admin/applications/${id}/reject"><button>거절</button></form> <span class="muted">거절하면 신청 내용을 지우고 거절 메일을 보냅니다.</span></div>
-</div>`;
-}
-
-/** 메일 확인 전: 보기만 한다 (주소 소유가 확인되지 않았다. 24시간 뒤 저절로 지워진다) */
-function unconfirmedCard(a: Application, brokers: Brokers): string {
-  return `<div class="card app">
-${applicationInfo(a, '메일 확인 전 (24시간 안에 확인하지 않으면 지워집니다)', brokers)}
-</div>`;
+  const waiting = a.state === 'pending';
+  const act = waiting
+    ? `${approveForm(a, brokers[a.broker])}
+    <form class="inline" method="post" action="/admin/applications/${id}/reject"><button>거절</button></form> <span class="muted">거절하면 신청 내용을 지우고 거절 메일을 보냅니다.</span>`
+    : '';
+  return `<tr class="app" id="app-${id}">
+  <td class="who"><b>${esc(a.name)}</b><br>${esc(a.email)}</td>
+  <td>${waiting ? '확인 대기' : '메일 확인 전 <span class="muted">(24시간 안에 확인하지 않으면 지워집니다)</span>'}</td>
+  <td class="nw">${brokerLabel(brokers, a.broker)}</td>
+  <td class="nw">희망 ${MODE_LABELS[a.mode]}<br>${permissionList(a.permissions)}</td>
+  <td class="muted">${consentLabel(a.consent, a.broker, brokers)}<br>신청 ${esc(kst(a.createdAt))}${a.confirmedAt ? `<br>메일 확인 ${esc(kst(a.confirmedAt))}` : ''}</td>
+  <td class="reason">${esc(a.reason)}</td>
+  <td>${act}</td>
+</tr>`;
 }
 
 /** 확인 대기 신청을 먼저, 그다음 메일 확인 전 신청. brokers: 이 서버의 증권사 (신청한 증권사의 모드·권한·고지) */
 export function applicationsSection(applications: Application[], cap: number, brokers: Brokers): string {
   const pending = applications.filter((a) => a.state === 'pending');
   const unconfirmed = applications.filter((a) => a.state === 'unconfirmed');
-  const cards = [...pending.map((a) => pendingCard(a, brokers)), ...unconfirmed.map((a) => unconfirmedCard(a, brokers))].join('\n');
+  const rows = [...pending, ...unconfirmed].map((a) => applicationRow(a, brokers)).join('\n');
+  const table = rows
+    ? `<div class="scroll"><table class="list apps"><tr>${APPLICATION_HEADS.map((h) => `<th>${h}</th>`).join('')}</tr>
+${rows}
+</table></div>`
+    : '<p class="muted">신청이 없습니다.</p>';
   const rejectAll = pending.length > 0
     ? `<div class="card"><form method="post" action="/admin/applications/reject-all"><div class="row"><b>대기 전부 거절</b>
   <label class="muted"><input type="checkbox" name="confirm" required> 확인 대기 ${pending.length}건을 모두 거절하고 지웁니다</label> <button>대기 전부 거절</button></div></form></div>`
     : '';
   return `<h2>신청 (확인 대기 ${pending.length}건 / 한도 ${cap}건)</h2>
-${cards || '<p class="muted">신청이 없습니다.</p>'}
+${table}
 ${rejectAll}`;
 }
 
