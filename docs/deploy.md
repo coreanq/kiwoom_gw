@@ -123,13 +123,15 @@ VM 폴더:
 3. Cloud Shell 에서 `bash ~/kiwoom_vm.sh` 로 VM 셸을 열고:
 ```bash
 cd ~/kiwoom-gw
+(
 read -rsp 'GW_TOKEN: ' GW_TOKEN; echo; export GW_TOKEN
 read -rsp 'KIWOOM_APP_KEY: ' KIWOOM_APP_KEY; echo; export KIWOOM_APP_KEY
 read -rsp 'KIWOOM_SECRET_KEY: ' KIWOOM_SECRET_KEY; echo; export KIWOOM_SECRET_KEY
 node scripts/smoke.mjs                 # 조회 + 주문 미리보기 (주문 안 나감)
 node scripts/smoke.mjs --mock-order    # 모의투자 계정이면 1주 시장가 매수까지
-unset GW_TOKEN KIWOOM_APP_KEY KIWOOM_SECRET_KEY
+)
 ```
+괄호까지 함께 붙여 넣습니다: 키가 이 셸에 남지 않아, 나중에 실행하는 pm2 가 키를 제 목록 파일에 적지 않습니다.
 
 ## 7. 첫 배포 (공개 신청이 들어간 빌드)
 이 빌드부터 모든 사용자는 고지 동의 기록이 있어야 `/api` 를 쓰고, 키움 키 하나는 사용자 한 명에게만 묶입니다.

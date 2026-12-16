@@ -75,6 +75,12 @@ start_app() {
   fi
 }
 
+# 다시 켜질 때 쓸 목록. 설정 파일의 비밀 값도 들어가므로 이 계정만 읽게 한다
+save_list() {
+  pm2 save >/dev/null
+  chmod 600 "$HOME/.pm2/dump.pm2"* || true
+}
+
 healthy() {
   local i root me admin addr
   for i in $(seq 1 20); do
@@ -98,7 +104,7 @@ case "$MODE" in
     check_config
     start_app
     if ! healthy; then say "다시 시작 후 확인 실패. 최근 로그:"; pm2 logs "$NAME" --lines 30 --nostream || true; exit 1; fi
-    pm2 save >/dev/null
+    save_list
     say "다시 시작 완료: $(cat "$APP/VERSION")"
     ;;
   install)
@@ -113,7 +119,7 @@ case "$MODE" in
     if healthy; then
       [ -f "$REL/current.tgz" ] && mv "$REL/current.tgz" "$REL/previous.tgz"
       mv "$REL/incoming.tgz" "$REL/current.tgz"
-      pm2 save >/dev/null
+      save_list
       say "배포 완료: $(cat "$APP/VERSION")"
     else
       say "새 버전 확인 실패. 최근 로그:"

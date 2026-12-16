@@ -68,6 +68,13 @@ function kiwoomUrl(env: EnvMap, name: string, scheme: 'https://' | 'wss://', fal
   return v;
 }
 
+/** 공개 주소: 에이전트가 통합 키를 이 주소로 보낸다. 암호화된 주소(https://)만 */
+function publicOrigin(env: EnvMap): string {
+  const v = required(env, 'PUBLIC_ORIGIN').trim().replace(/\/+$/, '');
+  if (!v.startsWith('https://')) throw new Error('환경 변수 PUBLIC_ORIGIN 은 https:// 로 시작하는 주소여야 합니다.');
+  return v;
+}
+
 export function loadConfig(env: EnvMap = process.env): Config {
   const emailAccountId = env.EMAIL_ACCOUNT_ID?.trim();
   const emailApiToken = env.EMAIL_API_TOKEN?.trim();
@@ -78,7 +85,7 @@ export function loadConfig(env: EnvMap = process.env): Config {
     host: env.HOST?.trim() || '127.0.0.1',
     port: Number(env.PORT ?? 8787),
     dataDir: env.DATA_DIR?.trim() || './data',
-    publicOrigin: required(env, 'PUBLIC_ORIGIN').replace(/\/+$/, ''),
+    publicOrigin: publicOrigin(env),
     serverIp: required(env, 'SERVER_IP'),
     access: {
       teamDomain: env.ACCESS_TEAM_DOMAIN?.trim() ?? '',

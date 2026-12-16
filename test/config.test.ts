@@ -136,3 +136,10 @@ test('the registered Toss broker issues its token at TOSS_REST', async () => {
   await toss.prove({ id: 'u1' } as User, toss.parseCreds(parts));
   assert.deepEqual(urls, ['https://toss.example.com/oauth2/token']);
 });
+
+test('PUBLIC_ORIGIN without encryption refuses to start: agents send the combined key to that address', () => {
+  for (const v of ['http://gw.example.com', 'gw.example.com']) {
+    assert.throws(() => loadConfig({ ...REQUIRED, PUBLIC_ORIGIN: v }), /^Error: 환경 변수 PUBLIC_ORIGIN 은 https:\/\/ 로 시작하는 주소여야 합니다/, v);
+  }
+  assert.equal(loadConfig({ ...REQUIRED, PUBLIC_ORIGIN: ' https://gw.example.com/ ' }).publicOrigin, 'https://gw.example.com');
+});

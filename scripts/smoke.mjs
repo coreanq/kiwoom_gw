@@ -3,11 +3,15 @@
  * VM 에서 돌리는 확인 스크립트 (키움증권 사용자 전용. 토스증권 사용자는 docs/deploy.md 의 "토스를 켜는 빌드" 대로 확인).
  * 키·토큰은 환경 변수로만 받고 화면에 찍지 않는다.
  *
+ *   (
  *   read -rsp 'GW_TOKEN: ' GW_TOKEN; echo; export GW_TOKEN
  *   read -rsp 'KIWOOM_APP_KEY: ' KIWOOM_APP_KEY; echo; export KIWOOM_APP_KEY
  *   read -rsp 'KIWOOM_SECRET_KEY: ' KIWOOM_SECRET_KEY; echo; export KIWOOM_SECRET_KEY
  *   node scripts/smoke.mjs                # 조회 + 주문 미리보기만 (주문은 안 나감)
  *   node scripts/smoke.mjs --mock-order   # 모의투자 계정일 때만 1주 시장가 매수까지
+ *   )
+ *
+ * 괄호까지 함께 실행한다: 키가 셸에 남으면 나중에 실행하는 pm2 가 제 목록 파일에 적을 수 있다.
  */
 
 const BASE = (process.env.GW_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');

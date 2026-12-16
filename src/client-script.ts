@@ -134,9 +134,19 @@ def _credential():
     if not value:
         raise UsageError("환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 이 없습니다. 에이전트 보안 저장소의 통합 키(초대 화면에서 만든 값 하나)를 이 변수로 넘기세요.")
     # 헤더에 넣을 수 없는 값이면 파이썬이 값 전체를 오류 글에 적는다: 값을 보여 주지 않고 여기서 거절한다
-    if not re.fullmatch(r"[!-~]+", value):
-        raise UsageError("환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 의 값 중간에 줄바꿈, 공백, 한글 같은 글자가 있습니다. 초대 화면의 통합 키를 한 줄 그대로 다시 넣으세요.")
-    return value
+    if re.fullmatch(r"[!-~]+", value):
+        return value
+    del value  # 지역 변수까지 적는 오류 보고 도구에 남지 않게
+    raise UsageError("환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 의 값 중간에 줄바꿈, 공백, 한글 같은 글자가 있습니다. 초대 화면의 통합 키를 한 줄 그대로 다시 넣으세요.")
+
+
+def _hide(text):
+    """글에 통합 키나 그 조각이 들어 있으면 가린다 (짧은 조각은 다른 글자와 겹칠 수 있어 그대로 둔다)"""
+    key = _credential()
+    for part in [key] + key.split("."):
+        if len(part) >= 16:
+            text = text.replace(part, "***")
+    return text
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -160,32 +170,45 @@ def _show_notice(body):
         sys.stderr.write("%s\n" % body["notice"])
 
 
-def _call(method, path, body=None):
-    headers = {
-        "Authorization": "Bearer " + _credential(),
-        "Accept": "application/json",
-        "User-Agent": "stock-openapi-gw-client/1",
-    }
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+def _send(req):
+    """요청을 보내고 (HTTP 상태, 글) 을 돌려준다. 답을 끝까지 받지 못했으면 (0, 이유).
+    파이썬 내부 오류에는 통합 키가 든 헤더가 딸려 있어, 오류를 밖으로 던지지 않고 글만 돌려준다"""
     try:
-        with _opener.open(req, timeout=TIMEOUT) as res:
-            parsed = json.loads(res.read().decode("utf-8"))
-            _show_notice(parsed)
-            return parsed
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
         try:
-            parsed = json.loads(raw)
-        except ValueError:
-            parsed = {"error": "HTTP %d: %s" % (e.code, raw[:200])}
-        _show_notice(parsed)
-        raise GatewayError(e.code, parsed)
-    except (urllib.error.URLError, OSError) as e:
-        raise GatewayError(0, {"error": "중계 서버에 접속하지 못했습니다: %s" % e})
+            res = _opener.open(req, timeout=TIMEOUT)
+        except urllib.error.HTTPError as e:
+            res = e
+        with res:
+            return res.getcode(), _hide(res.read().decode("utf-8", "replace"))
+    except Exception as e:
+        return 0, _hide("중계 서버에 접속하지 못했습니다: %s" % e)
+
+
+def _parse(status, raw):
+    try:
+        return status, json.loads(raw)
+    except ValueError:
+        if status < 300:
+            # 성공이라는데 읽을 수 없다: 주문이면 접수됐을 수 있으니 답을 받지 못한 것(0)으로 본다
+            return 0, {"error": "중계 서버의 답을 읽지 못했습니다: %s" % raw[:200]}
+        return status, {"error": "HTTP %d: %s" % (status, raw[:200])}
+
+
+def _call(method, path, body=None):
+    req = urllib.request.Request(BASE + path, method=method, headers={"Accept": "application/json", "User-Agent": "stock-openapi-gw-client/1"})
+    if body is not None:
+        req.data = json.dumps(body).encode("utf-8")
+        req.add_header("Content-Type", "application/json")
+    # 통합 키는 지역 변수에 두지 않는다 (지역 변수까지 적는 오류 보고 도구에 남지 않게)
+    req.add_unredirected_header("Authorization", "Bearer " + _credential())
+    status, raw = _send(req)
+    if status == 0:
+        raise GatewayError(0, {"error": raw})
+    status, parsed = _parse(status, raw)
+    _show_notice(parsed)
+    if not 200 <= status < 300:
+        raise GatewayError(status, parsed)
+    return parsed
 
 
 def _q(value):

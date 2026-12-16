@@ -702,3 +702,76 @@ test('the client does not follow a redirect: the combined key goes to no other a
     other.close();
   }
 });
+
+/** 응답을 정해 둔 서버에 클라이언트를 붙인다 */
+async function clientAgainst(answer: (req: Request) => Response) {
+  const { dir, app } = setup();
+  return { dir, ...(await startClient({ fetch: answer, request: (path) => app.request(path) }, dir)) };
+}
+
+const LONG_KEY = 'kgw_made_up_access_token.made-up-app-key-1.made-up-secret-key-1';
+
+test('an answer that repeats the combined key or a part of it is printed with the key hidden', { skip: python ? false : 'python not installed' }, async () => {
+  for (const status of [200, 400, 502]) {
+    for (const json of [true, false]) {
+      const { run, close } = await clientAgainst((req) => {
+        const text = `got ${req.headers.get('authorization')} and made-up-secret-key-1`;
+        return json ? Response.json({ error: text, notice: text }, { status }) : new Response(text, { status });
+      });
+      try {
+        const r = await run(['me'], LONG_KEY);
+        for (const part of LONG_KEY.split('.')) assert.ok(!(r.out + r.err).includes(part), `${status} json=${json}: prints ${part}`);
+        if (json) assert.equal(JSON.parse(r.out).error, 'got Bearer *** and ***');
+      } finally {
+        close();
+      }
+    }
+  }
+});
+
+test('no error of the imported client carries the combined key in its local variables', { skip: python ? false : 'python not installed' }, async () => {
+  const cases: [string, (() => Response) | null, string][] = [
+    ['refused', () => Response.json({ error: 'no' }, { status: 400 }), LONG_KEY],
+    ['redirect', () => new Response(null, { status: 302, headers: { location: 'http://127.0.0.1:1/' } }), LONG_KEY],
+    ['not JSON', () => new Response('<html>'), LONG_KEY],
+    ['no connection', null, LONG_KEY],
+    ['broken key', null, `${LONG_KEY}\nTAIL`],
+  ];
+  for (const [name, answer, credential] of cases) {
+    const { dir, close } = await clientAgainst(answer ?? (() => new Response()));
+    if (!answer) close();
+    // 지역 변수까지 적는 오류 보고 도구(Sentry, IPython 등)와 같은 방식으로 찍는다. 숨은 앞선 오류(__context__)도 따라간다
+    const file = join(dir, 'report.py');
+    writeFileSync(file, [
+      'import traceback, stock_openapi_gw',
+      'try:',
+      '    stock_openapi_gw.me()',
+      'except Exception as e:',
+      '    while e is not None:',
+      '        print(type(e).__name__, "".join(traceback.TracebackException.from_exception(e, capture_locals=True).format()))',
+      '        e = e.__cause__ or e.__context__',
+    ].join('\n'));
+    const out = await new Promise<string>((resolve) => {
+      execFile(python!, [file], { env: { ...process.env, PYTHONIOENCODING: 'utf-8', STOCK_OPENAPI_GW_CREDENTIAL: credential } }, (_e, o, err) => resolve(String(o) + String(err)));
+    });
+    if (answer) close();
+    assert.match(out, name === 'broken key' ? /^UsageError/ : /^GatewayError/, `${name}: ${out}`);
+    for (const part of LONG_KEY.split('.')) assert.ok(!out.includes(part), `${name}: shows ${part}`);
+  }
+});
+
+test('a confirmed order whose answer cannot be read warns not to resend and exits 3, not 1', { skip: python ? false : 'python not installed' }, async () => {
+  const { run, close } = await clientAgainst(() => new Response('{"outcome": "acc'));
+  try {
+    const order = await run(['buy', '005930', '1', '--confirm'], LONG_KEY);
+    assert.equal(order.code, 3, order.err);
+    assert.match(order.err, /접수됐는지 모릅니다[^\n]*다시 보내지 마세요/);
+    assert.match(JSON.parse(order.out).error, /중계 서버의 답을 읽지 못했습니다/);
+    assert.doesNotMatch(order.err, /Traceback/);
+    const lookup = await run(['me'], LONG_KEY);
+    assert.equal(lookup.code, 3);
+    assert.doesNotMatch(lookup.err, /Traceback|다시 보내지 마세요/);
+  } finally {
+    close();
+  }
+});

@@ -804,3 +804,22 @@ test('docs/deploy.md "토스를 켜는 빌드": the added live checks, turning T
   const back = s.slice(s.indexOf('\n되돌리기:'));
   assert.match(back, /토스증권 사용자가 생긴 뒤에는 "증권사 필드가 생긴 빌드" 보다 예전 빌드로 손으로 되돌리지 않습니다[^\n]*`broker` 를 버려[^\n]*토스증권 사용자가 키움증권 사용자로 바뀌[^\n]*`vm-install\.sh` 는 직전 묶음 하나로만 되돌리니 괜찮습니다/);
 });
+
+test('the guide tells agents not to look at or type the key, and what to do when it shows up anywhere', async () => {
+  const s = section('AI 가 지킬 것');
+  assert.match(s, /있는지는 me 의 종료 코드로만 확인합니다/);
+  assert.match(s, /값을 명령줄에 직접 쓰지 마세요/);
+  assert.match(s, /실행 결과나 로그에 키가 나타났을 때도 똑같이 알리고 권하세요/);
+});
+
+test('the smoke check keeps the keys out of the operator\'s shell, and the saved pm2 list is readable by its owner only', () => {
+  for (const text of [docSection(repoFile('docs/deploy.md'), '## 6. 첫 사용자로 확인 (키움증권 모의투자)'), repoFile('scripts/smoke.mjs').split('*/')[0]]) {
+    const lines = text.split(/\r?\n/).map((l) => l.replace(/^ \*\s*/, '').trim());
+    const from = lines.indexOf('(');
+    const to = lines.indexOf(')');
+    assert.ok(from !== -1 && lines.findIndex((l) => l.startsWith('read -rsp')) > from && lines.findIndex((l) => l.startsWith('node scripts/smoke.mjs --mock-order')) < to, 'runs in a subshell');
+  }
+  const script = repoFile('deploy/vm-install.sh');
+  assert.equal(script.match(/pm2 save/g)?.length, 1, 'one place saves the list');
+  assert.match(script, /pm2 save >\/dev\/null\n\s*chmod 600 "\$HOME\/\.pm2\/dump\.pm2"/);
+});
