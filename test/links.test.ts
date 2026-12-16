@@ -385,6 +385,27 @@ test('(d) a Kiwoom outage on an invite answers 503 and keeps the link', async ()
   assert.equal(s.store.getUser(user.id)?.tokenHash, null);
 });
 
+test('a user stopped or deleted during the Kiwoom check leaves no Kiwoom token in memory', async () => {
+  for (const change of ['suspend', 'delete']) {
+    const s = setup();
+    const { user } = userWith(s.store, 'm@example.com', 'active', { keyPin: 'KEY-M' });
+    const raw = userLink(s.store, 'reissue', user);
+    let release!: () => void;
+    s.hold.gate = new Promise((r) => { release = r; });
+    const request = s.post(`/l/${raw}`, keysForm('KEY-M'));
+    await until(() => s.hold.waiting === 1);
+    if (change === 'suspend') s.store.updateUser(user.id, { status: 'suspended' });
+    else s.store.deleteUser(user.id);
+    s.client.dropUser(user.id);
+    s.hold.gate = null;
+    release();
+    assert.equal((await request).status, 410, change);
+    assert.equal(s.fake.tokenCalls().length, 1);
+    await s.client.token(user.id, 'mock', { appKey: 'KEY-M', secretKey: 'SECRET-KEY-M' });
+    assert.equal(s.fake.tokenCalls().length, 2, `${change}: the token was kept in memory`);
+  }
+});
+
 test('a key binding that changes during the Kiwoom check answers like a used link', async () => {
   // 키움 확인 중에 운영자가 묶음을 풀고 다른 사용자의 첫 요청이 그 키를 묶었다: 쓰인 링크처럼 410
   const s = setup();

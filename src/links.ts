@@ -232,7 +232,10 @@ export function linkRoutes(d: LinkDeps, page: PageFn): Hono {
     }
     // 마지막 await 뒤: 그 사이 링크가 쓰였거나 사용자가 정지됐거나 키 묶음이 바뀌었으면 쓰인 링크처럼 답하고 아무것도 하지 않는다
     now = d.store.peekLink(raw);
-    if (!now?.user || blocked(now, d.operatorContact) || now.user.keyPin !== pinned) return gone(c, 410);
+    if (!now?.user || blocked(now, d.operatorContact) || now.user.keyPin !== pinned) {
+      broker.dropUser(startUserId); // 증명하며 받은 토큰을 남기지 않는다 (정지·삭제 때의 dropUser 는 이미 지나갔다)
+      return gone(c, 410);
+    }
     // 동의를 묻지 않았는데 그 사이 지금 판의 동의가 없어졌어도 같다 (체크 박스 없이 동의를 기록하지 않는다)
     if (!askConsent && !consentMatches(now.user.consent, broker)) return gone(c, 410);
     // 증명한 뒤에야 다른 사용자를 본다. 누구인지는 말하지 않는다

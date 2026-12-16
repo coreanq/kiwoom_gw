@@ -14,7 +14,8 @@ import { KIWOOM_ONBOARDING } from '../src/brokers/kiwoom/onboarding.ts';
 import type { Broker } from '../src/brokers/types.ts';
 import { OrderLog } from '../src/audit.ts';
 import { createApp } from '../src/app.ts';
-import { currentConsent } from './helpers.ts';
+import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
+import { currentConsent, ENDPOINTS, FakeKiwoom, kiwoomOnly } from './helpers.ts';
 
 /** 키 증명(prove) 도중에 운영자의 수정(edit)이 끼어드는 증권사 */
 function setup(edit: UserPatch) {
@@ -81,4 +82,50 @@ test('a mode the operator changes during the first key proof is the mode the ord
   assert.equal(t.seen.sends, 1);
   assert.equal(t.seen.mode, 'mock');
   assert.deepEqual(t.orderLog.recent(5).map((e) => `${e.outcome}/${e.mode}`), ['accepted/mock']);
+});
+
+test('a request still running when the user is stopped leaves no Kiwoom token in memory', async () => {
+  const changes: Record<string, (store: Store, id: string) => void> = {
+    delete: (store, id) => store.deleteUser(id),
+    suspend: (store, id) => { store.updateUser(id, { status: 'suspended' }); },
+    unpin: (store, id) => { store.updateUser(id, { keyPin: null }); },
+    reissue: (store, id) => { store.issueToken(id); },
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const dir = mkdtempSync(join(tmpdir(), 'kgw-drop-'));
+    const store = new Store(join(dir, 'users.json'));
+    const fake = new FakeKiwoom();
+    let onCall: (() => void) | null = null;
+    const client = new KiwoomClient(ENDPOINTS, (async (url: string, init?: RequestInit) => {
+      if (!url.endsWith('/oauth2/token')) {
+        onCall?.();
+        onCall = null;
+      }
+      return fake.fetch(url, init);
+    }) as typeof fetch);
+    const app = createApp({
+      store, brokers: kiwoomOnly({ client }), orderLog: new OrderLog(join(dir, 'orders.jsonl')),
+      admin: { verify: async () => null }, site: { publicOrigin: 'https://gw.test', serverIp: '127.0.0.1' },
+    });
+    const user = store.createUser({ name, mode: 'mock', permissions: ['info', 'balance'] });
+    const { token } = store.redeemInvite(store.createInvite(user.id))!;
+    store.updateUser(user.id, { consent: currentConsent() });
+    const creds = { appKey: 'APPKEY', secretKey: 'SECRET' };
+    const get = () => app.request('/api/stocks/005930', { headers: { authorization: `Bearer ${token}.APPKEY.SECRET` } });
+
+    assert.equal((await get()).status, 200);
+    assert.equal(fake.tokenCalls().length, 1);
+    // 아무 일도 없으면 토큰을 그대로 다시 쓴다
+    assert.equal((await get()).status, 200);
+    assert.equal(fake.tokenCalls().length, 1, `${name}: an unchanged user keeps the token`);
+
+    // 조회 도중 운영자가 바꾸며 토큰을 지운다. 키움이 토큰 만료라고 답해 이 요청은 토큰을 새로 받는다
+    onCall = () => { change(store, user.id); client.dropUser(user.id); };
+    fake.reply('/api/dostk/stkinfo', { body: { return_code: 8005, return_msg: 'expired' } });
+    await get();
+    const issued = fake.tokenCalls().length;
+    assert.equal(issued, 2, `${name}: the running request fetched a new token`);
+    await client.token(user.id, 'mock', creds);
+    assert.equal(fake.tokenCalls().length, issued + 1, `${name}: the token was kept in memory`);
+  }
 });

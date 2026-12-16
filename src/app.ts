@@ -327,15 +327,19 @@ export function createApp(deps: Deps) {
     const last = user.lastUsedAt ? Date.parse(user.lastUsedAt) : 0;
     if (Date.now() - last > LAST_USED_WRITE_MS) store.updateUser(user.id, { lastUsedAt: new Date().toISOString() });
     // 키 묶기는 처리 전에. 막히면 처리하지 않는다 (주문이 남의 키로 나가지 않게)
-    /** 키를 증명하는 사이 운영자가 증권사를 바꿨으면, 그 사이 옛 증권사가 기억한 것(토큰 등)을 다시 지운다 */
-    const forgetIfSwitched = () => {
+    /**
+     * 기다리는 사이 사용자가 삭제·정지됐거나, 키 묶음이 풀렸거나, 접속 토큰·증권사가 바뀌었으면, 이 요청이 그 뒤에
+     * 증권사 메모리에 다시 남긴 것(토큰 등)을 지운다. 그때의 dropUser 는 이 요청이 나중에 받은 토큰을 지우지 못한다
+     */
+    const forgetIfChanged = () => {
       const now = store.getUser(user.id);
-      if (now && now.broker !== broker.id) broker.dropUser(user.id);
+      const same = now && now.status === 'active' && now.broker === broker.id && now.tokenHash === user.tokenHash && now.keyPin === broker.fingerprint(creds);
+      if (!same) broker.dropUser(user.id);
     };
     try {
       await ensureBound(binding, user, broker, creds);
     } catch (err) {
-      forgetIfSwitched();
+      forgetIfChanged();
       // GET /me 만: 처음 쓰는 키를 키움이 거절했으면 me 가 그 이유를 알린다 (첫 사용 확인용). 아무것도 묶이지 않았다.
       // 키움이 답하지 않은 경우(연결 실패·시간 초과, answered 아님)와 다른 사용자의 키 403 은 그대로 던진다
       const refusedOnMe = c.req.method === 'GET' && c.req.path === '/api/me' && err instanceof BrokerError && err.answered;
@@ -348,14 +352,18 @@ export function createApp(deps: Deps) {
     // 그 사이 증권사나 모드가 바뀌었으면 처음 확인(authenticate)과 같은 답으로 막는다: 이 증권사·이 키로 다른 증권사나 없는 모드를 다루지 않는다.
     // 증권사 바꾸기로 접속 토큰까지 죽었으면 새 요청과 같은 401
     if (brokers[fresh.broker] !== broker) {
-      forgetIfSwitched();
+      forgetIfChanged();
       throw fresh.tokenHash !== user.tokenHash ? new AuthError(401, NO_TOKEN_MESSAGE) : new AuthError(403, BROKER_UNAVAILABLE_MESSAGE);
     }
     if (!broker.modes.includes(fresh.mode)) throw new AuthError(403, modeUnavailableMessage(broker, fresh.mode));
     // 고지 동의는 묶기 다음, 핸들러 전에 (정지·다른 사용자의 키 답이 동의 답보다 먼저). 이 사용자의 증권사 고지와 비교한다
     requireConsent(c, fresh, broker, now());
     c.set('creds', creds);
-    await next();
+    try {
+      await next();
+    } finally {
+      forgetIfChanged();
+    }
   });
 
   /** 증권사 기능에 넘기는 것. user 는 요청의 얼린 사본 (위 미들웨어) */

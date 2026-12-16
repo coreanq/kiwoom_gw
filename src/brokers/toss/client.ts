@@ -14,6 +14,7 @@
 
 import { sha256 } from '../../store.ts';
 import { TrGate } from '../../tr-gate.ts';
+import { hideSecrets } from '../hide-secrets.ts';
 import type { TossCreds } from './index.ts';
 import { answerError, envelopeOf, noAnswer, notSent, TOKEN_RETRY_CODES, TossError, unreadable } from './errors.ts';
 
@@ -92,8 +93,8 @@ interface IssuedToken {
   expiresAt: number;
 }
 
-/** 기억한 값이 어느 키의 것인가: client id 와 시크릿의 SHA-256 (시크릿 원문은 두지 않는다) */
-const keyOf = (creds: TossCreds): string => `${creds.clientId}\n${sha256(creds.clientSecret)}`;
+/** 기억한 값이 어느 키의 것인가: client id 와 시크릿을 합친 SHA-256 (원문은 두지 않는다) */
+const keyOf = (creds: TossCreds): string => sha256(`${creds.clientId}\n${creds.clientSecret}`);
 
 interface Answer {
   status: number;
@@ -190,7 +191,7 @@ export class TossClient {
       const headers: Record<string, string> = { authorization: `Bearer ${token}` };
       if (body !== undefined) headers['content-type'] = 'application/json';
       if (account !== null) headers['x-tossinvest-account'] = account;
-      return this.send(userId, group, url, { method: req.method, headers, body }, req.order ? { ms: this.orderWaitMs, late } : undefined);
+      return this.send(userId, group, url, { method: req.method, headers, body }, [token, creds.clientId, creds.clientSecret], req.order ? { ms: this.orderWaitMs, late } : undefined);
     };
 
     const first = await before(NOT_SENT_TOKEN, () => this.token(userId, creds));
@@ -254,7 +255,7 @@ export class TossClient {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'client_credentials', client_id: creds.clientId, client_secret: creds.clientSecret }).toString(),
-    });
+    }, [creds.clientId, creds.clientSecret]);
     if (a.status < 200 || a.status >= 300) throw answerError(a.status, a.data, retryAfterOf(a.headers), true);
     const token = a.data?.access_token;
     const expiresIn = a.data?.expires_in;
@@ -291,10 +292,11 @@ export class TossClient {
 
   /**
    * HTTP 요청 하나 (그룹 간격, 시간 제한은 본문 읽기까지). 답이 없으면 TossError(answered: false).
+   * 답에 secrets 가 그대로 들어 있으면 가린다 (새 토큰을 주는 성공 답은 빼고: 토큰은 글자 그대로 써야 한다).
    * cap 을 주면 그룹 간격을 cap.ms 까지만 기다린다: 넘으면 요청을 쓰지 않고 cap.late() 를 던지고, 나중에 차례가 와도 보내지 않는다.
    * 한도와 요청 쓰기는 같은 표시(started·gaveUp)를 보고 한쪽만 이긴다: 요청을 쓰기 시작한 뒤에는 한도가 끼어들지 않는다
    */
-  private send(userId: string, group: TossGroup, url: string, init: RequestInit, cap?: { ms: number; late: () => TossError }): Promise<Answer> {
+  private send(userId: string, group: TossGroup, url: string, init: RequestInit, secrets: string[], cap?: { ms: number; late: () => TossError }): Promise<Answer> {
     let started = false;
     let gaveUp = false;
     let capTimer: NodeJS.Timeout | undefined;
@@ -308,7 +310,7 @@ export class TossClient {
         // 다른 주소로 가라는 답은 따라가지 않는다 (따라가면 키가 든 본문이 그 주소로도 간다)
         const res = await this.fetchImpl(url, { ...init, signal: ctl.signal, redirect: 'error' });
         const text = await res.text();
-        return { status: res.status, headers: res.headers, data: readJson(text) };
+        return { status: res.status, headers: res.headers, data: readJson(group === 'AUTH' && res.ok ? text : hideSecrets(text, secrets)) };
       } catch (e) {
         throw noAnswer(e);
       } finally {

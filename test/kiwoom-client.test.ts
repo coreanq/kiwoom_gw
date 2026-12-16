@@ -174,3 +174,18 @@ test('a fetch error that quotes the request header does not put the Kiwoom token
     return true;
   });
 });
+
+test('keys and the token that Kiwoom repeats in an answer are hidden, in refusals and in accepted answers', async () => {
+  const creds = { appKey: 'long-made-up-app-key-1', secretKey: 'long-made-up-secret-1' };
+  const token = 'tok-long-made-up-app-key-1-long-made-up-secret-1-1';
+  const echo = `key ${creds.appKey} secret ${creds.secretKey} token ${token}`;
+  const { fake, client } = setup();
+  fake.reply('/api/dostk/stkinfo', { body: { return_code: 20, return_msg: echo } }, { body: { return_code: 0, return_msg: echo, price: '75300' } });
+  const refusal = await client.call('u1', 'mock', creds, REQ).then(() => null, (e: Error) => e.message);
+  assert.equal(refusal, '키움 오류: key *** secret *** token ***');
+  const { data } = await client.call('u1', 'mock', creds, REQ);
+  assert.deepEqual(data, { return_code: 0, return_msg: 'key *** secret *** token ***', price: '75300' });
+
+  fake.reply('/oauth2/token', { body: { return_code: 3, return_msg: `bad ${creds.appKey} ${creds.secretKey}` } });
+  await assert.rejects(client.token('u2', 'mock', creds), (e: Error) => e.message === '키움 토큰 발급 실패: bad *** ***');
+});

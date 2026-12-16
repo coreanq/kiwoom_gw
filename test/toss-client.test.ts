@@ -771,3 +771,15 @@ test('a redirect answer is not followed: the client id and secret go to no other
     close();
   }
 });
+
+test('keys and the token that Toss repeats in an answer are hidden, and the token itself still works', async () => {
+  const { fake, client } = setup();
+  const token = 'long-made-up-access-token-1';
+  fake.reply('POST /oauth2/token', { body: { access_token: token, token_type: 'Bearer', expires_in: 86_400 } });
+  fake.reply('GET /api/v1/prices', { status: 400, body: tossErr('bad', `${CREDS.clientId} ${CREDS.clientSecret} ${token}`) });
+  assert.equal((await caught(client.call('u1', CREDS, 'MARKET_DATA', PRICES))).message, '토스 오류: *** *** ***');
+  assert.equal(fake.to('/api/v1/prices')[0].headers.authorization, `Bearer ${token}`);
+
+  fake.reply('POST /oauth2/token', { status: 401, body: { error: 'invalid_client', error_description: `${CREDS_B.clientId} ${CREDS_B.clientSecret}` } });
+  assert.equal((await caught(client.token('u2', CREDS_B))).message, '토스 토큰 발급 실패: *** ***');
+});

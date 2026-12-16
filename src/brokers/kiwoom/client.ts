@@ -7,6 +7,7 @@
  */
 
 import { sha256, type Mode } from '../../store.ts';
+import { hideSecrets } from '../hide-secrets.ts';
 import type { KiwoomCreds } from './index.ts';
 import { login } from './condition.ts';
 import { isAuthExpiry, KiwoomError, returnCodeOf } from './errors.ts';
@@ -161,7 +162,8 @@ export class KiwoomClient {
     const data = await this.readJson(res);
     const code = returnCodeOf(data);
     if (!res.ok || code !== 0 || typeof data.token !== 'string') {
-      throw new KiwoomError(`키움 토큰 발급 실패: ${String(data.return_msg ?? res.status)}`, code || null, res.status);
+      const why = hideSecrets(String(data.return_msg ?? res.status), [creds.appKey, creds.secretKey]);
+      throw new KiwoomError(`키움 토큰 발급 실패: ${why}`, code || null, res.status);
     }
     this.tokens.set(key, { owner, token: data.token, expiresAt: parseKstExpiry(data.expires_dt), issuedAt: Date.now(), expiresDt: String(data.expires_dt ?? '') });
     return data.token;
@@ -199,7 +201,7 @@ export class KiwoomClient {
       body: JSON.stringify(req.body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return { res, data: await this.readJson(res) };
+    return { res, data: await this.readJson(res, [token, creds.appKey, creds.secretKey]) };
   }
 
   /**
@@ -217,8 +219,9 @@ export class KiwoomClient {
     }
   }
 
-  private async readJson(res: Response): Promise<Record<string, unknown>> {
-    const text = await res.text();
+  /** secrets: 답에 그대로 들어 있으면 가릴 값 */
+  private async readJson(res: Response, secrets: string[] = []): Promise<Record<string, unknown>> {
+    const text = hideSecrets(await res.text(), secrets);
     try {
       const parsed: unknown = JSON.parse(text);
       return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
