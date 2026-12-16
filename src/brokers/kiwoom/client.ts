@@ -69,6 +69,8 @@ export class KiwoomClient {
   readonly endpoints: Endpoints;
   private readonly fetchImpl: typeof fetch;
   private readonly tokens = new Map<string, CachedToken>();
+  /** 받는 중인 토큰 요청들. dropUser 가 여기서 빼면 그 요청이 나중에 받은 토큰은 기억하지 않는다 */
+  private readonly issuing = new Set<{ owner: string }>();
   private readonly openSocket: OpenSocket;
   private readonly wsBudgetMs: number;
 
@@ -146,6 +148,7 @@ export class KiwoomClient {
 
   dropUser(owner: string): void {
     for (const [key, t] of this.tokens) if (t.owner === owner) this.tokens.delete(key);
+    for (const request of this.issuing) if (request.owner === owner) this.issuing.delete(request);
   }
 
   async token(owner: string, mode: Mode, creds: KiwoomCreds): Promise<string> {
@@ -153,6 +156,18 @@ export class KiwoomClient {
     const cached = this.tokens.get(key);
     if (cached && cached.expiresAt - Date.now() > 60_000) return cached.token;
 
+    const request = { owner };
+    this.issuing.add(request);
+    try {
+      const issued = await this.issue(mode, creds);
+      if (this.issuing.has(request)) this.tokens.set(key, { owner, ...issued });
+      return issued.token;
+    } finally {
+      this.issuing.delete(request);
+    }
+  }
+
+  private async issue(mode: Mode, creds: KiwoomCreds): Promise<Omit<CachedToken, 'owner'>> {
     const res = await this.post(`${this.endpoints[mode].rest}/oauth2/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/json;charset=UTF-8', 'api-id': 'au10001' },
@@ -165,8 +180,7 @@ export class KiwoomClient {
       const why = hideSecrets(String(data.return_msg ?? res.status), [creds.appKey, creds.secretKey]);
       throw new KiwoomError(`키움 토큰 발급 실패: ${why}`, code || null, res.status);
     }
-    this.tokens.set(key, { owner, token: data.token, expiresAt: parseKstExpiry(data.expires_dt), issuedAt: Date.now(), expiresDt: String(data.expires_dt ?? '') });
-    return data.token;
+    return { token: data.token, expiresAt: parseKstExpiry(data.expires_dt), issuedAt: Date.now(), expiresDt: String(data.expires_dt ?? '') };
   }
 
   async call(owner: string, mode: Mode, creds: KiwoomCreds, req: KiwoomRequest): Promise<KiwoomResult> {

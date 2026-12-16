@@ -189,3 +189,25 @@ test('keys and the token that Kiwoom repeats in an answer are hidden, in refusal
   fake.reply('/oauth2/token', { body: { return_code: 3, return_msg: `bad ${creds.appKey} ${creds.secretKey}` } });
   await assert.rejects(client.token('u2', 'mock', creds), (e: Error) => e.message === '키움 토큰 발급 실패: bad *** ***');
 });
+
+test('a token that arrives after dropUser is used once but not kept (a slow token request outlives its order)', async () => {
+  const fake = new FakeKiwoom();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const client = new KiwoomClient(ENDPOINTS, (async (url: string, init?: RequestInit) => {
+    const res = await fake.fetch(url, init);
+    await gate;
+    return res;
+  }) as typeof fetch);
+  const slow = client.token('u1', 'mock', A);
+  const other = client.token('u2', 'mock', B);
+  client.dropUser('u1');
+  release();
+  assert.match(await slow, /^tok-appA/);
+  await other;
+  await client.token('u1', 'mock', A);
+  assert.equal(fake.tokenCalls().length, 3, 'u1 asks again');
+  await client.token('u2', 'mock', B);
+  await client.token('u1', 'mock', A);
+  assert.equal(fake.tokenCalls().length, 3, 'u2 and the new u1 token are kept');
+});
