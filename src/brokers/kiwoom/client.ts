@@ -202,14 +202,18 @@ export class KiwoomClient {
     return { res, data: await this.readJson(res) };
   }
 
-  /** 연결 실패·시간 초과도 KiwoomError 로 (returnCode 없음 = 키움이 답하지 않음) */
+  /**
+   * 연결 실패·시간 초과도 KiwoomError 로 (returnCode 없음 = 키움이 답하지 않음).
+   * fetch 오류 글은 넘기지 않는다: 헤더 값(접근 토큰)이 들어 있을 수 있고, 주문이면 기록에 남는다.
+   * 다른 주소로 가라는 답은 따라가지 않는다 (따라가면 키가 든 본문이 그 주소로도 간다)
+   */
   private async post(url: string, init: RequestInit): Promise<Response> {
     try {
-      return await this.fetchImpl(url, init);
+      return await this.fetchImpl(url, { ...init, redirect: 'error' });
     } catch (e) {
-      const err = e instanceof Error ? e : new Error(String(e));
-      if (err.name === 'TimeoutError' || err.name === 'AbortError') throw new KiwoomError('키움 응답 시간 초과');
-      throw new KiwoomError(`키움 서버에 연결하지 못했습니다 (${err.message})`);
+      const name = e instanceof Error ? e.name : '';
+      if (name === 'TimeoutError' || name === 'AbortError') throw new KiwoomError('키움 응답 시간 초과');
+      throw new KiwoomError('키움 서버에 연결하지 못했습니다.');
     }
   }
 

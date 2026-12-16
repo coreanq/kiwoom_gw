@@ -276,7 +276,7 @@ test('the relay never answers 502 or 504: refused is 422, no answer is 503, unkn
   const lookups = [await get('/api/stocks/005930'), await get('/api/stocks/005930'), await get('/api/stocks/005930')];
   assert.deepEqual(lookups.map((r) => r.status), [422, 503, 503]);
   assert.deepEqual(await lookups[0].json(), { error: '키움 오류: x', kiwoomCode: 1700 });
-  assert.deepEqual(await lookups[1].json(), { error: '키움 서버에 연결하지 못했습니다 (fetch failed)', kiwoomCode: null });
+  assert.deepEqual(await lookups[1].json(), { error: '키움 서버에 연결하지 못했습니다.', kiwoomCode: null });
   assert.deepEqual(await lookups[2].json(), { error: '키움 오류: HTTP 502', kiwoomCode: null });
 });
 

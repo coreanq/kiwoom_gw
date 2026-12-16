@@ -61,6 +61,13 @@ function tossRest(env: EnvMap): string {
   return v;
 }
 
+/** 키움 주소: 암호화된 주소(https://, wss://)만 (앱 키·시크릿·토큰이 암호화 없이 오가지 않게). 비우면 공식 주소 */
+function kiwoomUrl(env: EnvMap, name: string, scheme: 'https://' | 'wss://', fallback: string): string {
+  const v = env[name]?.trim() || fallback;
+  if (!v.startsWith(scheme)) throw new Error(`환경 변수 ${name} 는 ${scheme} 로 시작하는 주소여야 합니다 (비워 두면 ${fallback}).`);
+  return v;
+}
+
 export function loadConfig(env: EnvMap = process.env): Config {
   const emailAccountId = env.EMAIL_ACCOUNT_ID?.trim();
   const emailApiToken = env.EMAIL_API_TOKEN?.trim();
@@ -80,12 +87,12 @@ export function loadConfig(env: EnvMap = process.env): Config {
     },
     endpoints: {
       real: {
-        rest: env.KIWOOM_REAL_REST?.trim() || 'https://api.kiwoom.com',
-        ws: env.KIWOOM_REAL_WS?.trim() || 'wss://api.kiwoom.com:10000',
+        rest: kiwoomUrl(env, 'KIWOOM_REAL_REST', 'https://', 'https://api.kiwoom.com'),
+        ws: kiwoomUrl(env, 'KIWOOM_REAL_WS', 'wss://', 'wss://api.kiwoom.com:10000'),
       },
       mock: {
-        rest: env.KIWOOM_MOCK_REST?.trim() || 'https://mockapi.kiwoom.com',
-        ws: env.KIWOOM_MOCK_WS?.trim() || 'wss://mockapi.kiwoom.com:10000',
+        rest: kiwoomUrl(env, 'KIWOOM_MOCK_REST', 'https://', 'https://mockapi.kiwoom.com'),
+        ws: kiwoomUrl(env, 'KIWOOM_MOCK_WS', 'wss://', 'wss://mockapi.kiwoom.com:10000'),
       },
     },
     toss: {

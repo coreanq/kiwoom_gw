@@ -662,3 +662,43 @@ test('the help names the service 중계 서버, shows broker and features for me
   assert.ok(py.includes('통합 키(초대 화면에서 만든 값 하나)를 이 변수로 넘기세요'));
   assert.ok(!py.includes('접속토큰.앱키.시크릿'));
 });
+
+// ── 통합 키가 밖으로 나가지 않게 ─────────────────────────
+
+test('a combined key broken by a line break, a space or a non-ASCII letter is refused without printing any part of it', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const { run, close } = await startClient(app, dir);
+  try {
+    for (const gap of ['\n', '\r\n', ' ', '키']) {
+      const r = await run(['me'], `${token}.APPKEY-1.SECRET${gap}TAIL-1`);
+      assert.equal(r.code, 2, JSON.stringify(gap));
+      assert.match(r.err, /STOCK_OPENAPI_GW_CREDENTIAL/);
+      for (const part of [token, 'APPKEY-1', 'SECRET', 'TAIL-1']) {
+        assert.ok(!r.out.includes(part) && !r.err.includes(part), `${JSON.stringify(gap)}: prints ${part}`);
+      }
+    }
+  } finally {
+    close();
+  }
+});
+
+test('the client does not follow a redirect: the combined key goes to no other address', { skip: python ? false : 'python not installed' }, async () => {
+  const { dir, app, token } = setup();
+  const seen: (string | null)[] = [];
+  const other = serve({ fetch: (req) => { seen.push(req.headers.get('authorization')); return Response.json({}); }, hostname: '127.0.0.1', port: 0 });
+  await new Promise((resolve) => other.once('listening', resolve));
+  const { run, close } = await startClient({
+    fetch: () => Response.redirect(`http://127.0.0.1:${(other.address() as AddressInfo).port}/login`, 302),
+    request: (path) => app.request(path),
+  }, dir);
+  try {
+    for (const args of [['me'], ['buy', '005930', '1', '--confirm']]) {
+      const r = await run(args, `${token}.APPKEY-1.SECRET-1`);
+      assert.deepEqual(seen, [], `${args[0]}: nothing reaches the other address`);
+      assert.equal(r.code, 1, args[0]);
+    }
+  } finally {
+    close();
+    other.close();
+  }
+});

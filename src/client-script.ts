@@ -107,6 +107,7 @@ export function clientScript(origin: string): string {
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -132,7 +133,20 @@ def _credential():
     value = os.environ.get("STOCK_OPENAPI_GW_CREDENTIAL", "").strip()
     if not value:
         raise UsageError("환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 이 없습니다. 에이전트 보안 저장소의 통합 키(초대 화면에서 만든 값 하나)를 이 변수로 넘기세요.")
+    # 헤더에 넣을 수 없는 값이면 파이썬이 값 전체를 오류 글에 적는다: 값을 보여 주지 않고 여기서 거절한다
+    if not re.fullmatch(r"[!-~]+", value):
+        raise UsageError("환경 변수 STOCK_OPENAPI_GW_CREDENTIAL 의 값 중간에 줄바꿈, 공백, 한글 같은 글자가 있습니다. 초대 화면의 통합 키를 한 줄 그대로 다시 넣으세요.")
     return value
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """다른 주소로 가라는 답을 따라가지 않는다 (따라가면 통합 키가 든 헤더가 그 주소로도 간다)"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 _notice_shown = False
@@ -158,7 +172,7 @@ def _call(method, path, body=None):
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as res:
+        with _opener.open(req, timeout=TIMEOUT) as res:
             parsed = json.loads(res.read().decode("utf-8"))
             _show_notice(parsed)
             return parsed

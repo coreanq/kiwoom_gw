@@ -90,6 +90,12 @@ guideTest('the order type rule: ask market or limit before the preview when the 
   assert.ok(rules.indexOf('매매 방식') < rules.indexOf('--confirm 으로 보낸 명령의 답을 받지 못했으면'));
 });
 
+test('agents with an older client are told to download it again, because it can show or forward the combined key', () => {
+  const line = section('최근 추가 (2026-12-15)').split('\n').find((l) => /2026-12-16 보안 수정/.test(l));
+  assert.ok(line, 'the guide names the security fix');
+  for (const re of [/파일이 이미 있어도/, /다시 받으세요/, /통합 키[^\n]*오류 글/, /다른 주소/]) assert.match(line, re);
+});
+
 // ── 구성: 연결 방법 → 명령(용도별) → 안 되는 것 → 오류와 대처 → 최근 추가 ──────────────
 
 const section = (heading: string) => {

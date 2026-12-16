@@ -5,6 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { TOSS_GAPS_MS, TossClient, TossError, type TossGroup } from '../src/brokers/toss/client.ts';
 import type { TossCreds } from '../src/brokers/toss/index.ts';
 
@@ -741,4 +743,31 @@ test('after a token-retry 401 on an order, a failed reissue or a capped repeat i
   assert.ok(!e2.message.includes(NOT_SENT), e2.message);
   assert.deepEqual(await other, { orderId: 'ord-other' });
   assert.deepEqual(capped.fake.to('/api/v1/orders').map((s) => JSON.parse(s.body).clientOrderId), ['c-made-up-9', 'c-made-up-12'], 'the repeat never went out');
+});
+
+/** 307 로 다른 주소를 가리키는 서버와 그 다른 주소. seen: 다른 주소가 받은 본문 */
+async function redirecting() {
+  const seen: string[] = [];
+  const other = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d)).on('end', () => { seen.push(body); res.end('{}'); });
+  });
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+  const first = createServer((_req, res) => {
+    res.writeHead(307, { location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/oauth2/token` });
+    res.end();
+  });
+  await new Promise<void>((resolve) => first.listen(0, '127.0.0.1', resolve));
+  return { seen, rest: `http://127.0.0.1:${(first.address() as AddressInfo).port}`, close: () => { first.close(); other.close(); } };
+}
+
+test('a redirect answer is not followed: the client id and secret go to no other address', async () => {
+  const { seen, rest, close } = await redirecting();
+  try {
+    const e = await caught(new TossClient({ rest }).token('u1', CREDS));
+    assert.deepEqual([e.answered, e.refused], [false, false]);
+    assert.deepEqual(seen, []);
+  } finally {
+    close();
+  }
 });

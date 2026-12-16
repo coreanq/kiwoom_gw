@@ -63,6 +63,16 @@ test('there is no setting for a server-held Kiwoom key', () => {
   assert.ok(!JSON.stringify(c).includes('"y"'));
 });
 
+test('a Kiwoom address without encryption refuses to start: app keys, secrets and tokens must not travel in clear text', () => {
+  for (const [name, plain, secure] of [
+    ['KIWOOM_REAL_REST', 'http://k.example.com', 'https://k.example.com'], ['KIWOOM_MOCK_REST', 'http://k.example.com', 'https://k.example.com'],
+    ['KIWOOM_REAL_WS', 'ws://k.example.com', 'wss://k.example.com'], ['KIWOOM_MOCK_WS', 'ws://k.example.com', 'wss://k.example.com'],
+  ]) {
+    assert.throws(() => loadConfig({ ...REQUIRED, [name]: plain }), new RegExp(`^Error: 환경 변수 ${name} 는 ${secure.split('//')[0]}// 로 시작하는 주소여야 합니다`), name);
+    assert.ok(JSON.stringify(loadConfig({ ...REQUIRED, [name]: secure }).endpoints).includes(secure), name);
+  }
+});
+
 // ── 토스증권: 기본으로 켜짐. TOSS_ENABLED 는 비우거나 1(켬), 0(끔)만. 그 밖의 값은 시작하지 않는다 ──
 
 test('Toss is on by default and talks to the official Toss host', () => {

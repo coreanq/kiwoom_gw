@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { KiwoomClient, KiwoomError } from '../src/brokers/kiwoom/client.ts';
 import { ENDPOINTS, FakeKiwoom } from './helpers.ts';
 
@@ -130,4 +132,45 @@ test('dropUser forgets only that user\'s tokens', async () => {
 
   assert.equal(fake.tokenCalls().length, 3);
   assert.deepEqual(fake.tokenCalls().map((c) => c.body.appkey), ['appA', 'appB', 'appA']);
+});
+
+/** 307 로 다른 주소를 가리키는 서버와 그 다른 주소. seen: 다른 주소가 받은 본문 */
+async function redirecting() {
+  const seen: string[] = [];
+  const other = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d)).on('end', () => { seen.push(body); res.end('{}'); });
+  });
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+  const first = createServer((_req, res) => {
+    res.writeHead(307, { location: `http://127.0.0.1:${(other.address() as AddressInfo).port}/oauth2/token` });
+    res.end();
+  });
+  await new Promise<void>((resolve) => first.listen(0, '127.0.0.1', resolve));
+  return { seen, rest: `http://127.0.0.1:${(first.address() as AddressInfo).port}`, close: () => { first.close(); other.close(); } };
+}
+
+test('a redirect answer is not followed: the app key and secret go to no other address', async () => {
+  const { seen, rest, close } = await redirecting();
+  try {
+    const endpoint = { rest, ws: 'ws://127.0.0.1:1' };
+    const client = new KiwoomClient({ real: endpoint, mock: endpoint });
+    await assert.rejects(client.token('u1', 'mock', A), KiwoomError);
+    assert.deepEqual(seen, []);
+  } finally {
+    close();
+  }
+});
+
+test('a fetch error that quotes the request header does not put the Kiwoom token into the message', async () => {
+  // 진짜 fetch 는 헤더에 넣을 수 없는 값을 오류 글에 그대로 적는다
+  const client = new KiwoomClient(ENDPOINTS, (async (url: string, init?: RequestInit) =>
+    url.endsWith('/oauth2/token')
+      ? Response.json({ return_code: 0, token: 'LIVE\nTOKEN', expires_dt: '20991231000000' })
+      : fetch(url, init)) as typeof fetch);
+  await assert.rejects(client.call('u1', 'mock', A, REQ), (e: unknown) => {
+    assert.ok(e instanceof KiwoomError);
+    assert.equal(e.message, '키움 서버에 연결하지 못했습니다.');
+    return true;
+  });
 });

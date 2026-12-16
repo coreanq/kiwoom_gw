@@ -305,7 +305,8 @@ export class TossClient {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), this.timeoutMs);
       try {
-        const res = await this.fetchImpl(url, { ...init, signal: ctl.signal });
+        // 다른 주소로 가라는 답은 따라가지 않는다 (따라가면 키가 든 본문이 그 주소로도 간다)
+        const res = await this.fetchImpl(url, { ...init, signal: ctl.signal, redirect: 'error' });
         const text = await res.text();
         return { status: res.status, headers: res.headers, data: readJson(text) };
       } catch (e) {
