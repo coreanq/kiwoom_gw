@@ -22,6 +22,7 @@ import type { Ops } from './brokers/ops.ts';
 import { BrokerError, UnsupportedError, UnsupportedValueError, type Broker, type Brokers, type OpCtx } from './brokers/types.ts';
 import { clientScript } from './client-script.ts';
 import { addNotice, requireConsent } from './consent.ts';
+import { hideBrokerOnMe } from './me-wording.ts';
 import { guideText } from './guide.ts';
 import { linkTtlMs, validity } from './link-mail.ts';
 import {
@@ -177,8 +178,8 @@ export function createApp(deps: Deps) {
   app.get('/health', (c) => c.json({ ok: true }));
 
   // 루트도 같은 사용법: 에이전트는 도메인만 알면 여기서 읽는다
-  app.get('/', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
-  app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin, brokers)));
+  app.get('/', (c) => c.text(guideText(deps.site.publicOrigin)));
+  app.get('/guide', (c) => c.text(guideText(deps.site.publicOrigin)));
   // 에이전트가 호출 코드를 직접 짜지 않도록 미리 만든 클라이언트
   app.get('/stock_openapi_gw.py', (c) => c.text(clientScript(deps.site.publicOrigin)));
   // 가이드·초대 화면의 화면 캡처 (에이전트가 사용자에게 보여 줄 수 있음)
@@ -312,8 +313,11 @@ export function createApp(deps: Deps) {
   // ── /api ─────────────────────────────────────────────
   const api = new Hono<Env>();
 
-  // 바깥쪽: 응답이 만들어진 뒤 (오류 응답 포함) 옛 고지 동의 사용자에게 notice 를 더한다
-  api.use('*', addNotice());
+  // 바깥쪽: 응답이 만들어진 뒤 (오류 응답 포함) 옛 고지 동의 사용자에게 notice 를 더한다.
+  // me 는 그 바깥에서 한 번 더: 답(오류 답 포함)이 증권사 이름을 말하지 않게 고쳐 쓴다 (use 를 따로 두지 않는다: route-gating 테스트)
+  const notice = addNotice();
+  const hideBroker = hideBrokerOnMe(brokers);
+  api.use('*', (c, next) => (c.req.path === '/api/me' ? hideBroker(c, () => notice(c, next)) : notice(c, next)));
 
   api.use('*', async (c, next) => {
     c.set('arrivedAt', Date.now()); // 주문의 체결 기다림은 묶기 전, 요청이 도착한 때부터 잰다 (FillWatch 처럼 Date.now 기준)
@@ -410,7 +414,8 @@ export function createApp(deps: Deps) {
     const u = c.get('user');
     const broker = c.get('broker');
     const who = { name: u.name, mode: u.mode, permissions: u.permissions };
-    const brokerInfo = { broker: broker.id, brokerName: broker.name, features: broker.features };
+    // 증권사 이름(broker, brokerName)은 me 에 넣지 않는다. 되는 기능만 알린다
+    const brokerInfo = { features: broker.features };
     // 계좌번호는 증권사에 묻는다. 증권사가 거절해도 me 는 접속 토큰 확인용이라 200 으로 이유와 함께 답한다.
     // me 는 501 로 답하지 않는다: 계좌를 묻는 기능이 없는 증권사면 accounts 는 null
     const refused = c.get('keyRefused');

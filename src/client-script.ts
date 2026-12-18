@@ -20,7 +20,7 @@ export function clientScript(origin: string): string {
   그 값은 400 이 옵니다. 내 계정에서 되는 기능과 값(차트 단위, 주문 유형)은 me 의 features 에 있습니다. 목록에 없는 값은 400 이고,
   중계 서버가 아는 값인데 내 증권사가 받지 않는 값이면 code NOT_SUPPORTED 와 allowed(되는 값)가 같이 옵니다.
   모두 중계 서버가 아무것도 보내지 않은 답입니다.
-  python3 stock_openapi_gw.py me                          내 이름, 증권사, 모의/실전, 권한, 되는 기능(features)
+  python3 stock_openapi_gw.py me                          내 이름, 모의/실전, 권한, 되는 기능(features)
   python3 stock_openapi_gw.py stock 005930                종목 기본정보
   python3 stock_openapi_gw.py chart 005930 day [--count 60] [--date 20261210]
                                                    차트 (tick, minute, day, week, month, year)
@@ -221,7 +221,7 @@ def _query(pairs):
 
 
 def me():
-    """내 이름, mode(mock=모의투자, real=실전), permissions, broker·brokerName(증권사), features(되는 기능)"""
+    """내 이름, mode(mock=모의투자, real=실전), permissions, features(되는 기능)"""
     return _call("GET", "/me")
 
 

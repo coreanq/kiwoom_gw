@@ -309,8 +309,7 @@ test('a Toss key link with one account gives a combined key of two base64url par
   assert.equal(s.store.getUser(user.id)!.consent!.version, TOSS_NOTICE.version, 'the Toss consent ticked on the page is recorded');
   const me = await s.call(`Bearer ${key}`);
   assert.equal(me.status, 200);
-  const body = (await me.json()) as { broker: string; accounts: string[] };
-  assert.equal(body.broker, 'toss');
+  const body = (await me.json()) as { accounts: string[] };
   assert.deepEqual(body.accounts, ['111-11-111111']);
 });
 
@@ -709,18 +708,19 @@ test('the key link refuses a mode the broker does not offer, on GET and POST', a
 test('/api messages after the user is known name the user\'s broker: Toss key format, pin mismatch and key taken', async () => {
   const s = setup();
   const { user, token } = s.user('toss', { token: true });
-  const format = await s.call(`Bearer ${token}.KIWOOM-APP-KEY.KIWOOM-SECRET`);
+  // me 는 증권사 이름을 말하지 않으니 (me-wording.test.ts) 다른 주소로 본다
+  const format = await s.call(`Bearer ${token}.KIWOOM-APP-KEY.KIWOOM-SECRET`, '/api/balance');
   assert.equal(format.status, 400);
   assert.deepEqual(await format.json(), { error: TOSS_KEY_FORMAT_MESSAGE });
 
   s.store.updateUser(user.id, { keyPin: tossFingerprint(OTHER_ID) });
-  const pin = await s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`);
+  const pin = await s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`, '/api/balance');
   assert.equal(pin.status, 403);
   assert.deepEqual(await pin.json(), { error: TOSS_PIN_MISMATCH });
 
   s.store.updateUser(user.id, { keyPin: null });
   s.user('toss', { keyPin: tossFingerprint(ID) });
-  const taken = await s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`);
+  const taken = await s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`, '/api/balance');
   assert.equal(taken.status, 403);
   assert.deepEqual(await taken.json(), { error: TOSS_TAKEN });
 });
@@ -731,7 +731,7 @@ test('a broker or mode changed while the key was being proved is refused with th
     const { user, token } = s.user('toss', { token: true });
     let release!: () => void;
     s.toss.gate = new Promise<void>((r) => { release = r; });
-    const pending = s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`);
+    const pending = s.call(`Bearer ${token}.${b64(ID)}.${b64(SECRET)}`, '/api/balance');
     while (s.toss.waiting === 0) await new Promise((r) => setTimeout(r, 5));
     // UserPatch 에는 증권사가 없다: 저장된 기록을 직접 바꾼다 (운영자 화면이 바꾸는 것을 흉내)
     if (change === 'broker') (s.store.getUser(user.id) as { broker: string }).broker = 'kiwoom';

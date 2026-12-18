@@ -275,7 +275,7 @@ test('the /me hand-off is narrow: other routes and an unreachable Kiwoom still f
   fake.reply('/oauth2/token', new TypeError('fetch failed'));
   const r = await b.get('/api/me', 'TYPO');
   assert.equal(r.status, 503);
-  assert.match(await errorOf(r), /키움 서버에 연결하지 못했습니다/);
+  assert.match(await errorOf(r), /^증권사 서버에 연결하지 못했습니다/, 'me does not name the broker');
 });
 
 test('GET /api/me with a key pinned to someone else is the 403, not the hand-off', async () => {
@@ -285,7 +285,7 @@ test('GET /api/me with a key pinned to someone else is the 403, not the hand-off
   const b = addUser('b', 'KEY-B');
   const r = await b.get('/api/me', 'KEY-A');
   assert.equal(r.status, 403);
-  assert.equal(await errorOf(r), KEY_TAKEN);
+  assert.equal(await errorOf(r), KEY_TAKEN.replace('키움', '증권사'), 'me does not name the broker');
   assert.equal(userOf(b.user.id).keyPin, null);
 });
 

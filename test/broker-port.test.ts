@@ -88,13 +88,13 @@ test('an order type outside the broker table is refused before the preview', asy
   assert.equal(fake.apiCalls().length, 0);
 });
 
-test('me lists the broker and its feature table', async () => {
+test('me lists the feature table of the broker but does not name the broker', async () => {
   const { get } = setup({ brokers: reduced });
   const r = await get('/api/me');
   assert.equal(r.status, 200);
   const body: any = await r.json();
-  assert.equal(body.broker, 'kiwoom');
-  assert.equal(body.brokerName, '키움증권');
+  assert.deepEqual(Object.keys(body), ['name', 'mode', 'permissions', 'accounts', 'features']);
+  assert.doesNotMatch(JSON.stringify(body), /kiwoom|키움/i);
   assert.equal(body.features.conditions, false);
   assert.deepEqual(body.features.chart, ['minute:1', 'day']);
 });
@@ -164,7 +164,7 @@ test('me answers accounts null, not 501, for a broker without an account lookup'
   const body: any = await r.json();
   assert.equal(body.accounts, null);
   assert.equal('accountsError' in body, false);
-  assert.equal(body.broker, 'kiwoom');
+  assert.equal('broker' in body, false);
   assert.equal(fake.apiCalls().length, 0);
 });
 
@@ -384,7 +384,7 @@ test('a user whose mode the broker does not offer gets 403 and no broker call', 
   const headers = { authorization: `Bearer ${token}.aaa.bbb.42`, 'content-type': 'application/json' };
   const me = await app.request('/api/me', { headers });
   assert.equal(me.status, 403);
-  assert.deepEqual(await me.json(), { error: NO_MOCK });
+  assert.deepEqual(await me.json(), { error: NO_MOCK.replace('토스증권', '증권사') }, 'me does not name the broker');
   const buy = await app.request('/api/orders/buy', { method: 'POST', headers, body: JSON.stringify({ code: '005930', qty: 1, type: 'market', confirm: true }) });
   assert.equal(buy.status, 403);
   assert.deepEqual(await buy.json(), { error: NO_MOCK });

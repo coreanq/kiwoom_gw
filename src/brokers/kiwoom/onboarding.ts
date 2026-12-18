@@ -43,6 +43,8 @@ function readKiwoomKeys(form: Record<string, unknown>): { parts: string[] } | { 
 function kiwoomSteps(userMode: User['mode'], serverIp: string, last: string): string {
   const mode = MODE_LABELS[userMode];
   return `<ol class="steps">
+<li><strong>키움증권 계좌와 키움증권 홈페이지 ID 가 있어야 합니다.</strong>${userMode === 'mock' ? `
+<p>모의투자로 쓰려면 키움 포털의 "모의투자 이용안내" 를 따라 모의투자 신청을 먼저 합니다.</p>` : ''}</li>
 <li><strong>PC 에서 키움 포털에 로그인합니다.</strong>
 <p><a href="${KIWOOM_PORTAL}">${KIWOOM_PORTAL}</a></p>
 <p>간편인증(QR)은 휴대폰 영웅문S# 앱의 메뉴 → 인증/보안 → 간편인증 화면에서 QR 버튼을 눌러, PC 화면의 QR 을 찍습니다. 간편인증을 등록하지 않았다면 "간편인증 등록"부터 합니다.</p>
@@ -55,7 +57,8 @@ function kiwoomSteps(userMode: User['mode'], serverIp: string, last: string): st
 <p><code class="ip">${esc(serverIp)}</code></p>
 <p class="note">이 IP 가 없으면 키움이 요청을 거절합니다.</p></li>
 <li><strong>${esc(last)}</strong></li>
-</ol>`;
+</ol>
+<p class="note">조건검색을 쓰려면 PC 의 영웅문4 에서 조건식을 만들어 저장해 둡니다.</p>`;
 }
 
 /** 키 입력 화면에서 서버가 저장하는 것(앱 키 지문)을 밝힌다. 지문은 여기서 비교만 하고, 저장은 /api 첫 사용 때(binding.ts) */

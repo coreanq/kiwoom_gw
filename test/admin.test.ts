@@ -298,7 +298,7 @@ test('the guide tells a human visitor how to get access, and the AI to start wit
   const { app } = setup();
   const text = await (await app.request('/')).text();
   assert.match(text, /초대 링크/);
-  assert.match(text, /먼저 GET \/api\/me/);
+  assert.match(text, /먼저 저장된 통합 키[^\n]*있으면 GET \/api\/me/);
 });
 
 test('the guide is written for AI agents with a secure store (Muse, Grok Bot): secrets only there, never invite links', async () => {
@@ -313,14 +313,13 @@ test('the guide is written for AI agents with a secure store (Muse, Grok Bot): s
   assert.ok(!text.includes('203.0.113.10'), 'the public guide does not show the server IP');
 });
 
-test('the guide walks the user step by step from the Kiwoom REST API application', async () => {
+test('the guide walks the user step by step, and leaves the broker\'s own steps to the pages the user opens', async () => {
   const { app } = setup();
   const text = await (await app.request('/')).text();
-  assert.ok(text.includes('https://openapi.kiwoom.com/simpleAuthLoginView'), 'names the Kiwoom application page');
-  assert.match(text, /영웅문S#.*메뉴.*인증\/보안.*간편인증/, 'explains the mobile 간편인증 path');
-  assert.match(text, /QR/);
-  assert.match(text, /1단계[\s\S]*2단계[\s\S]*3단계[\s\S]*4단계[\s\S]*5단계[\s\S]*6단계[\s\S]*7단계/, 'numbered steps in order');
-  assert.match(text, /### 1단계\. 사용 신청[^\n]*\n[\s\S]*\/apply[\s\S]*### 2단계/, 'step 1 is the application at /apply');
+  assert.doesNotMatch(text, /openapi\.kiwoom\.com|영웅문|간편인증|QR/, 'the broker\'s own login steps are not in the guide');
+  assert.match(text, /받는 방법은 증권사마다 달라, 신청을 확인한 화면과 초대 화면에 단계별로 나옵니다/, 'says where those steps are');
+  assert.match(text, /1단계[\s\S]*2~4단계[\s\S]*5단계[\s\S]*6단계[\s\S]*7단계/, 'numbered steps in order');
+  assert.match(text, /### 1단계\. 사용 신청[^\n]*\n[\s\S]*\/apply[\s\S]*### 2~4단계/, 'step 1 is the application at /apply');
   assert.ok(text.includes(`${ORIGIN}/stock_openapi_gw.py`), 'points the agent at the ready-made client');
   assert.match(text, /직접 짜지/, 'tells the agent not to write its own API code');
   assert.ok(text.includes('STOCK_OPENAPI_GW_CREDENTIAL'));
@@ -397,7 +396,8 @@ test('the guide lists the new commands, explains the fill check, and documents t
   }
 
   const rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0].split('\n- ');
-  assert.match(rules[rules.length - 1], /fill\.status[\s\S]*order-status[\s\S]*cancel/, 'last rule: report fill.status, offer order-status or cancel');
+  const afterOrder = rules.find((r) => r.startsWith('매수·매도를 --confirm 으로 보낸 뒤에는')) ?? '';
+  assert.match(afterOrder, /fill\.status[\s\S]*order-status[\s\S]*cancel/, 'a rule: report fill.status, offer order-status or cancel');
 });
 
 test('the guide has the AI call this server 중계 서버, never relay', async () => {
@@ -427,7 +427,7 @@ test('the guide and the invite page give the connector and its secret the same f
   assert.match(reveal, /Grok Bot 은 <code>STOCK_OPENAPI_GW_CREDENTIAL<\/code>/, 'invite page gives Grok Bot the env var name');
 });
 
-test('the 간편인증 QR screenshot is served and shown in the guide and on the invite page', async () => {
+test('the 간편인증 QR screenshot is served and shown on the invite page, not in the guide', async () => {
   const { store, app } = setup();
   const r = await app.request('/img/kiwoom-simple-auth-qr.png');
   assert.equal(r.status, 200);
@@ -438,13 +438,13 @@ test('the 간편인증 QR screenshot is served and shown in the guide and on the
   assert.equal((await app.request('/img/other.png')).status, 404);
 
   const guide = await (await app.request('/')).text();
-  assert.ok(guide.includes(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide links the screenshot for the agent to show');
+  assert.ok(!guide.includes('/img/'), 'the guide does not link a broker screenshot');
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const prompt = await (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
   assert.match(prompt, /<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/);
 });
 
-test('the 일반 모드 간편인증 screenshot is served and shown before the 간편 모드 one', async () => {
+test('the 일반 모드 간편인증 screenshot is served and shown before the 간편 모드 one on the invite page', async () => {
   const { store, app } = setup();
   const r = await app.request('/img/kiwoom-simple-auth-qr-normal.jpg');
   assert.equal(r.status, 200);
@@ -452,17 +452,26 @@ test('the 일반 모드 간편인증 screenshot is served and shown before the �
   const jpg = new Uint8Array(await r.arrayBuffer());
   assert.deepEqual([...jpg.slice(0, 3)], [0xff, 0xd8, 0xff], 'JPEG bytes');
 
-  const guide = await (await app.request('/')).text();
-  const gNormal = guide.indexOf(`${ORIGIN}/img/kiwoom-simple-auth-qr-normal.jpg`);
-  assert.ok(gNormal >= 0, 'guide links the 일반 모드 screenshot');
-  assert.ok(gNormal < guide.indexOf(`${ORIGIN}/img/kiwoom-simple-auth-qr.png`), 'guide shows 일반 모드 first');
-  assert.match(guide, /오른쪽 아래[^\n]*QR 간편인증/, 'guide says where the 일반 모드 button is');
-
   const u = store.createUser({ name: 'a', mode: 'mock', permissions: [] });
   const prompt = await (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
   const pNormal = prompt.search(/<img [^>]*src="\/img\/kiwoom-simple-auth-qr-normal\.jpg"/);
   assert.ok(pNormal >= 0, 'invite page shows the 일반 모드 screenshot');
   assert.ok(pNormal < prompt.search(/<img [^>]*src="\/img\/kiwoom-simple-auth-qr\.png"/), 'invite page shows 일반 모드 first');
+});
+
+test('the Kiwoom invite page carries the preparation the guide no longer names: account and ID, mock trading application, saved conditions', async () => {
+  const { store, app } = setup();
+  const page = async (mode: 'mock' | 'real') => {
+    const u = store.createUser({ name: mode, mode, permissions: [] });
+    return (await app.request(`/invite/${store.createInvite(u.id)}`)).text();
+  };
+  const mock = await page('mock');
+  assert.match(mock, /키움증권 계좌와 키움증권 홈페이지 ID 가 있어야 합니다/);
+  assert.match(mock, /모의투자 이용안내[^<]*모의투자 신청을 먼저/);
+  assert.match(mock, /조건검색을 쓰려면 PC 의 영웅문4 에서 조건식을 만들어 저장/);
+  const real = await page('real');
+  assert.match(real, /키움증권 계좌와 키움증권 홈페이지 ID 가 있어야 합니다/);
+  assert.doesNotMatch(real, /모의투자 이용안내/, 'a real-mode user is not told to apply for mock trading');
 });
 
 test('invite pages tell the person to set up their AI agent (Muse, Grok Bot) themselves', async () => {

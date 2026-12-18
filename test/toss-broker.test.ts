@@ -98,8 +98,6 @@ test('the broker is Toss, real only, with the market-data, account-query and ord
 });
 
 interface Me {
-  broker: string;
-  brokerName: string;
   mode: string;
   accounts: string[] | null;
   accountsError?: string;
@@ -134,12 +132,11 @@ function setup(mode: Mode, accounts: unknown[], accountSeq?: string) {
   return { me, calls, store, user };
 }
 
-test('/api/me for a Toss user answers broker toss, 토스증권, real mode and the account list, with one token', async () => {
+test('/api/me for a Toss user answers real mode and the account list without naming the broker, with one token', async () => {
   const { me, calls, store, user } = setup('real', ONE);
   const { status, body } = await me();
   assert.equal(status, 200);
-  assert.equal(body.broker, 'toss');
-  assert.equal(body.brokerName, '토스증권');
+  assert.deepEqual(['broker' in body, 'brokerName' in body], [false, false]);
   assert.equal(body.mode, 'real');
   assert.deepEqual(body.accounts, ['111-11-111111']);
   assert.deepEqual(body.features, TOSS_FEATURES_NOW);
@@ -158,12 +155,13 @@ test('/api/me with several accounts and none in the key tells to make the key ag
   assert.equal(status, 200);
   assert.equal(body.accounts, null);
   assert.ok(String(body.accountsError).includes('통합 키를 다시 만들'), body.accountsError);
+  assert.match(String(body.accountsError), /^이 증권사 키로 쓸/, 'me does not name the broker');
 });
 
 test('a Toss user in mock mode gets the 403 mode message and nothing is fetched', async () => {
   const { me, calls } = setup('mock', ONE);
   const { status, body } = await me();
   assert.equal(status, 403);
-  assert.deepEqual(body, { error: '토스증권에는 모의투자가 없습니다. 운영자에게 문의하세요.' });
+  assert.deepEqual(body, { error: '증권사에는 모의투자가 없습니다. 운영자에게 문의하세요.' }, 'me does not name the broker');
   assert.deepEqual(calls, []);
 });

@@ -40,7 +40,7 @@ test('GET /api/me returns the caller\'s name, mode, permissions and account numb
   fake.reply('/api/dostk/acnt', { body: { return_code: 0, return_msg: '', acctNo: '5012345678' } });
   const r = await get('/api/me');
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'], accounts: ['5012345678'], broker: 'kiwoom', brokerName: '키움증권', features });
+  assert.deepEqual(await r.json(), { name: '홍길동', mode: 'mock', permissions: ['info'], accounts: ['5012345678'], features });
   const sent = fake.apiCalls()[0];
   assert.equal(sent.headers['api-id'], 'ka00001');
   assert.deepEqual(sent.body, {});

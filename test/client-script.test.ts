@@ -592,14 +592,14 @@ test('a 501 the relay did not write (no NOT_SUPPORTED code) on --confirm is stil
   }
 });
 
-test('me prints the broker, its name and the feature table as the server gives them', { skip: python ? false : 'python not installed' }, async () => {
+test('me prints the feature table as the server gives it, without the broker or its name', { skip: python ? false : 'python not installed' }, async () => {
   const { dir, app, token } = setup();
   const { run, close } = await startClient(app, dir);
   try {
     const r = await run(['me'], `${token}.APPKEY-1.SECRET-1`);
     assert.equal(r.code, 0, r.err);
     const me = JSON.parse(r.out);
-    assert.deepEqual([me.broker, me.brokerName], ['kiwoom', '키움증권']);
+    assert.deepEqual(['broker' in me, 'brokerName' in me], [false, false]);
     assert.equal(me.features.conditions, true);
     assert.deepEqual(me.features.order, ['market', 'limit', 'limit-ioc', 'best', 'best-ioc']);
   } finally {
@@ -626,12 +626,14 @@ test('a confirmed Toss cancel prints both the new order number and the original 
   }
 });
 
-test('the help names the service 중계 서버, shows broker and features for me, lists --confirm-high-value, and labels exactly the commands Toss lacks', async () => {
+test('the help names the service 중계 서버, shows features but no broker for me, lists --confirm-high-value, and labels exactly the commands Toss lacks', async () => {
   const { app } = setup();
   const py = await (await app.request('/stock_openapi_gw.py')).text();
   const help = py.split('"""')[1];
   assert.match(help.split('\n')[0], /^중계 서버 클라이언트/);
-  assert.match(help, /python3 stock_openapi_gw\.py me +[^\n]*증권사[^\n]*되는 기능/);
+  const meHelp = help.split('\n').find((l) => /python3 stock_openapi_gw\.py me /.test(l))!;
+  assert.match(meHelp, /되는 기능/);
+  assert.doesNotMatch(meHelp, /증권사/);
   assert.match(help, /python3 stock_openapi_gw\.py buy [^\n]*--confirm-high-value/);
   assert.match(help, /--confirm-high-value[\s\S]*buy, sell, modify/);
   assert.match(help, /NOT_SUPPORTED[^\n]*1/, 'the exit codes name NOT_SUPPORTED');

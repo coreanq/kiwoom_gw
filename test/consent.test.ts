@@ -140,7 +140,7 @@ test('a suspended user or a key pinned to someone else beats the consent answer'
   taken.store.updateUser(holder.id, { keyPin: keyFingerprint(KEY) });
   const r = await taken.get('/api/me');
   assert.equal(r.status, 403);
-  assert.equal(((await r.json()) as { error: string }).error, KEY_TAKEN_MESSAGE);
+  assert.equal(((await r.json()) as { error: string }).error, KEY_TAKEN_MESSAGE.replace('키움', '증권사'), 'me does not name the broker');
 });
 
 test('addNotice only rewrites JSON objects: text, arrays, empty and broken bodies pass through untouched', async () => {

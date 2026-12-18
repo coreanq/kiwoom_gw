@@ -3,52 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FEATURE_COMMANDS, guideText } from '../src/guide.ts';
 import type { Feature, FeatureSupport } from '../src/brokers/features.ts';
-import { KiwoomClient } from '../src/brokers/kiwoom/client.ts';
-import { TossClient } from '../src/brokers/toss/client.ts';
-import { tossBroker } from '../src/brokers/toss/index.ts';
 import type { Broker } from '../src/brokers/types.ts';
 import { loadConfig } from '../src/config.ts';
 import { serverBrokers } from '../src/server-brokers.ts';
 import type { User } from '../src/store.ts';
-import { ENDPOINTS, kiwoomOnly } from './helpers.ts';
-
-// 가이드 두 가지: 키움·토스가 함께 있는 서버(운영 기본)와 키움만 있는 서버(TOSS_ENABLED=0).
-// 가이드를 읽는 테스트는 guideTest 로 두 가이드에서 한 번씩 돈다 (이름 끝에 어느 서버인지). 두 증권사만의 규칙은 test/guide-brokers.test.ts
-const noNetwork = async () => Response.error();
-const kiwoom = kiwoomOnly({ client: new KiwoomClient(ENDPOINTS, noNetwork) });
-const KIWOOM_ONLY = '키움증권만 서버';
-const BOTH = '키움증권·토스증권 서버';
-const GUIDES: Record<string, string> = {
-  [KIWOOM_ONLY]: guideText('https://gw.test', kiwoom),
-  [BOTH]: guideText('https://gw.test', { ...kiwoom, toss: tossBroker({ client: new TossClient({ rest: 'https://toss.invalid', fetch: noNetwork }) }) }),
-};
-let text = '';
-let usage = '';
-let reference = '';
-let rules = '';
-/** 테스트가 읽을 가이드를 고른다 */
-const use = (server: string) => {
-  text = GUIDES[server];
-  usage = text.split('## 2. 사용')[1].split('\n## ')[0];
-  reference = text.split('## 3. 결과 해석')[1];
-  rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0];
-};
-/** 가이드를 읽는 테스트: 두 가이드에서 한 번씩 */
-const guideTest = (name: string, fn: () => void) => {
-  for (const server of [KIWOOM_ONLY, BOTH]) {
-    test(`${name} [${server}]`, () => {
-      use(server);
-      fn();
-    });
-  }
-};
-/** 한 가이드에서만 도는 테스트 (두 증권사 가이드에서 문장이 바뀐 것은 그 가이드용 테스트가 따로 있다) */
-const serverTest = (server: string, name: string, fn: () => void) => {
-  test(`${name} [${server}]`, () => {
-    use(server);
-    fn();
-  });
-};
+// 가이드는 하나다: 어느 증권사가 붙은 서버든 같은 글 (test/guide-generic.test.ts)
+const text = guideText('https://gw.test');
+const usage = text.split('## 2. 사용')[1].split('\n## ')[0];
+const reference = text.split('## 3. 결과 해석')[1];
+const rules = text.split('## AI 가 지킬 것')[1].split('\n## ')[0];
+const guideTest = test;
 
 guideTest('the usage section lists every added command', () => {
   for (const cmd of ['investors ', 'investors-total ', 'market-investors ', 'strength ', 'after-hours ', 'short ', 'credit ', 'rank ', 'themes ',
@@ -135,10 +99,10 @@ guideTest('the commands are grouped by purpose, in this order, and each command 
 
 guideTest('the not-supported section names what cannot be done', () => {
   const s = section('안 되는 것');
-  for (const re of [/실시간 알림/, /푸시|push/i, /기간 예약/, /조건부지정가/, /NXT/, /SOR/, /신용/, /대주/, /해외주식/, /선물옵션/, /ka10009/]) {
+  for (const re of [/실시간 알림/, /푸시|push/i, /기간 예약/, /조건부지정가/, /거래소 고르기/, /신용/, /대주/, /해외주식/, /선물옵션/, /증권사 API 직접 부르기/]) {
     assert.match(s, re, String(re));
   }
-  assert.match(s, /ka10009[^\n]*(존재하지 않|없)/, 'ka10009 is said not to exist');
+  assert.match(s, /증권사의 API 번호나 주소를 직접 부르지 말고 이 문서의 명령만/, 'no direct call of a broker API');
 });
 
 guideTest('the errors section says what to do for each kind of failure', () => {
@@ -146,19 +110,7 @@ guideTest('the errors section says what to do for each kind of failure', () => {
   for (const re of [/400/, /401/, /403/, /409/, /422/, /500|unknown/, /종료 코드/, /다시 보내지|다시 주문하지/]) assert.match(s, re, String(re));
 });
 
-serverTest(KIWOOM_ONLY, 'the errors section names 422, 503, 500 for an unknown order, and the rule for an answer the relay did not write', () => {
-  const s = section('오류와 대처');
-  assert.match(s, /\n- 종료 코드 1, 422: 키움이 거절했습니다[^\n]*"rejected"/, '422: the broker refused');
-  assert.match(s, /\n- 503: 키움이 답하지 않았습니다[^\n]*조회는[^\n]*다시/, '503: the broker did not answer, a lookup may be tried again');
-  assert.match(s, /\n- "outcome": "unknown" \(HTTP 500, 또는 종료 코드 3\): 접수 여부를 모릅니다\. 절대 다시 보내지 마세요/, 'an unknown order is 500 and is never resent');
-  const rule = s.split('\n- ').find((b) => b.startsWith('중계 서버가 쓰지 않은 응답'));
-  assert.ok(rule, 'the errors section has the rule for an answer the relay did not write');
-  for (const re of [/"cloudflare_error": true/, /502/, /504/, /520~527/, /HTML/, /Bad gateway/, /retryable/, /중계 서버의 답이 아닙니다/,
-    /--confirm/, /buy, sell, cancel, modify, reserve-\*/, /접수 여부를 모릅니다/, /다시 보내지/, /사용자에게/, /조회/]) assert.match(rule!, re, String(re));
-});
-
-// 위 테스트의 두 증권사 판: 422·503 문장만 "키움이" → "증권사가" (나머지는 같다)
-serverTest(BOTH, 'the errors section names 422, 503, 500 for an unknown order, and the rule for an answer the relay did not write', () => {
+guideTest('the errors section names 422, 503, 500 for an unknown order, and the rule for an answer the relay did not write', () => {
   const s = section('오류와 대처');
   assert.match(s, /\n- 종료 코드 1, 422: 증권사가 거절했습니다[^\n]*"rejected"/, '422: the broker refused');
   assert.match(s, /\n- 503: 증권사가 답하지 않았습니다[^\n]*조회는[^\n]*다시/, '503: the broker did not answer, a lookup may be tried again');
@@ -274,21 +226,7 @@ guideTest('the agent never fills /apply, never opens or posts mail links, never 
   assert.match(text.split('## 사람이 보고 있다면')[1].split('\n## ')[0], /\/apply/, 'the human section tells where to apply');
 });
 
-serverTest(KIWOOM_ONLY, 'the errors section gives the 403 reasons (permission, consent needed, suspended, key taken) and the notice field', () => {
-  const s = section('오류와 대처');
-  const e403 = s.split('\n- ').filter((l) => /^403/.test(l)).join('\n');
-  assert.match(e403, /동의[^\n]*(메일로 받은|동의 링크)[^\n]*동의/, 'consent: agree from the mailed link');
-  assert.match(e403, /정지[^\n]*운영자/, 'suspended: contact the operator');
-  assert.match(e403, /권한/, 'the permission 403 is still explained');
-  assert.match(e403, /"이미 다른 사용자에게 등록되어 있습니다"[^\n]*다른 키로 다시 해 보지 말고[^\n]*운영자에게 문의/, 'key taken: no retry with other keys, contact the operator');
-  assert.ok(s.split('\n- ').filter((l) => /^503/.test(l)).every((l) => /^503: 키움이 답하지 않았습니다/.test(l)), 'the relay answers 503 only when Kiwoom did not answer');
-  assert.doesNotMatch(text, /겹쳐|키 다시 넣기/, 'no stopped-for-overlap rule or re-key link anywhere in the guide');
-  assert.match(s, /notice[^\n]*그대로/, 'the notice text is told as it is');
-  assert.match(reference, /notice/, 'the reference documents the notice field');
-});
-
-// 위 테스트의 두 증권사 판: 503 문장만 "키움이" → "증권사가" (나머지는 같다)
-serverTest(BOTH, 'the errors section gives the 403 reasons (permission, consent needed, suspended, key taken) and the notice field', () => {
+guideTest('the errors section gives the 403 reasons (permission, consent needed, suspended, key taken) and the notice field', () => {
   const s = section('오류와 대처');
   const e403 = s.split('\n- ').filter((l) => /^403/.test(l)).join('\n');
   assert.match(e403, /동의[^\n]*(메일로 받은|동의 링크)[^\n]*동의/, 'consent: agree from the mailed link');
@@ -301,9 +239,9 @@ serverTest(BOTH, 'the errors section gives the 403 reasons (permission, consent 
   assert.match(reference, /notice/, 'the reference documents the notice field');
 });
 
-guideTest('the order section says Kiwoom allows one realtime connection per app key, and what that means for waiting', () => {
+guideTest('the order section says some brokers allow one realtime connection per key, and what that means for waiting', () => {
   const orders = usage.split('\n### 주문')[1].split('\n### ')[0];
-  assert.match(orders, /키움은 앱 키 하나에 실시간 접속 하나만 허용합니다\. 같은 앱 키로 다른 프로그램이 실시간 접속 중이면 체결을 기다리는 동안 그 접속이 끊기고, 반대로 그 프로그램이 접속하면 이쪽은 조회로 확인합니다\./);
+  assert.match(orders, /키 하나에 실시간 접속 하나만 허용하는 증권사가 있습니다\. 같은 키로 다른 프로그램이 실시간 접속 중이면 체결을 기다리는 동안 그 접속이 끊기고, 반대로 그 프로그램이 접속하면 이쪽은 조회로 확인합니다\./);
 });
 
 guideTest('the recent additions do not tell users to re-download stock_openapi_gw.py for something the server does (condition changes)', () => {
@@ -414,26 +352,26 @@ test('the docs carry placeholders only: no real address, domain or IP', () => {
   assert.match(repoFile('docs/deploy.md'), /support@<도메인>/);
 });
 
-guideTest('step 6 warns that swapping the app key and secret fields makes Kiwoom refuse, and the link stays usable', () => {
+guideTest('step 6 warns that swapping the two key fields makes the broker refuse, and the link stays usable', () => {
   const step6 = text.split('### 6단계.')[1].split('\n### ')[0];
-  assert.ok(step6.includes('앱 키와 시크릿 키 칸을 서로 바꿔 넣으면'), 'names the swap');
-  assert.ok(step6.includes('키움에서 이 키를 확인하지 못했습니다'), 'quotes what the page shows');
+  assert.ok(step6.includes('두 칸을 서로 바꿔 넣지 않았는지'), 'names the swap');
+  assert.ok(step6.includes('이 키를 확인하지 못했다는 문장'), 'says what the page shows');
   assert.ok(step6.includes('링크는 그대로 남아'), 'the link can be used again');
 });
 
-guideTest('step 1 is the application: the user applies at /apply, confirms the mail, waits for approval and prepares the Kiwoom key meanwhile', () => {
+guideTest('step 1 is the application: the user applies at /apply, confirms the mail, waits for approval and prepares the broker key meanwhile', () => {
   const setup = text.split('## 1. 처음 준비')[1].split('\n## ')[0];
   const first = setup.indexOf('### 1단계.');
-  assert.ok(first >= 0 && first < setup.indexOf('### 2단계.'), 'step 1 comes first');
+  assert.ok(first >= 0 && first < setup.indexOf('### 2~4단계.'), 'step 1 comes first');
   const step1 = setup.split('### 1단계.')[1].split('\n### ')[0];
   assert.ok(step1.startsWith(' 사용 신청'), 'step 1 is the application');
   assert.ok(step1.includes('https://gw.test/apply'), 'names /apply');
   assert.match(step1, /채우거나 제출하지/, 'the AI does not fill the form');
   assert.match(step1, /확인 메일/, 'the confirmation mail');
   assert.match(step1, /승인/, 'the operator approves');
-  assert.match(step1, /기다리는 동안[^\n]*2~4단계/, 'prepare the Kiwoom key while waiting');
+  assert.match(step1, /기다리는 동안[^\n]*2~4단계/, 'prepare the broker key while waiting');
   assert.ok(step1.includes('지금은 신청을 받지 않습니다'), 'what a closed /apply looks like');
-  assert.ok(setup.includes('### 2단계. 키움증권 계좌와 키움 ID'), 'the Kiwoom account is step 2');
+  assert.ok(setup.includes('### 2~4단계. 증권사 계좌, 키, 서버 IP 준비 (사용자가 직접)'), 'the account, key and server IP are steps 2 to 4');
   assert.ok(setup.includes('신청서에서 고른 모드'), 'the key matches the mode chosen on the form');
   assert.ok(!/5단계의 초대 화면|2단계의 키|3단계의 IP|5단계를 다시|5단계부터/.test(setup), 'no stale step references');
 });
@@ -546,18 +484,20 @@ test('README: the agent is asked to connect "증권사", not "키움"; the combi
   assert.match(agents, /키움증권은 앱 키와 시크릿 키, 토스증권은 client_id 와 client_secret/);
 });
 
-test('README "처음 한 번: 연결하기": the broker question first, then the application, then a preparation block per broker', () => {
+test('README "처음 한 번: 연결하기": the broker is picked on the form (no question from the agent), then the application, then a preparation block per broker', () => {
   const readme = repoFile('README.md');
   const s = docSection(readme, '### 처음 한 번: 연결하기');
-  const ask = s.indexOf('어느 증권사를 연결할까요? 키움증권, 토스증권');
+  assert.ok(!s.includes('어느 증권사를 연결할까요'), 'the guide no longer has the agent ask which broker');
+  const ask = s.indexOf('증권사는 신청서에서 직접 고릅니다. 에이전트는 어느 증권사인지 묻지 않습니다');
   const apply = s.indexOf('/apply');
   const kiwoomAt = s.indexOf('\n#### 키움증권 준비');
   const tossAt = s.indexOf('\n#### 토스증권 준비');
   assert.ok(ask >= 0 && apply >= 0 && kiwoomAt >= 0 && tossAt >= 0, 'question, application and both blocks are there');
-  assert.ok(ask < apply && apply < kiwoomAt && kiwoomAt < tossAt, 'the broker question comes first, then the application, then the two blocks');
-  assert.match(s, /저장해 둔 에이전트는 묻지 않/, 'a stored key is never asked which broker');
+  assert.ok(ask < apply && apply < kiwoomAt && kiwoomAt < tossAt, 'where the broker is picked comes first, then the application, then the two blocks');
+  assert.match(s, /저장해 둔 에이전트는 신청 없이 저장된 통합 키로 연결을 확인/, 'a stored key goes straight to the check');
+  assert.doesNotMatch(s, /통합 키로 증권사를 확인|이름, 증권사, 계좌번호|같은 증권사를 고릅니다/, 'me does not name the broker, so the agent neither checks nor shows it');
   assert.match(s, /토스증권은 운영자가 토스 신청을 열었을 때만 신청서에서 고를 수 있/);
-  assert.match(s, /증권사, 계좌번호/, 'the agent shows the broker and the account at the end');
+  assert.match(s, /내 이름과 계좌번호를 보여 주면 연결 끝/, 'the agent shows the name and the account at the end');
   const kiwoom = docSection(s, '#### 키움증권 준비');
   for (const re of [/키움 포털/, /REST API/, /앱 키/, /시크릿 키/, /허용 IP/, /중계 서버 IP/, /모의투자/, /영웅문S#/]) assert.match(kiwoom, re, `Kiwoom: ${re}`);
   const toss = docSection(s, '#### 토스증권 준비');
@@ -680,8 +620,8 @@ test('docs/deploy.md "토스를 켜는 빌드": settings, what Kiwoom users see,
   assert.match(s, /\| `TOSS_REST` \|[^\n]*https:\/\/openapi\.tossinvest\.com/);
   assert.match(s, /설정하지 않으면 토스증권이 켜집니다/);
   assert.match(s, /그 밖의 값[^\n]*서버가 시작하지 않아[^\n]*되돌아갑니다/);
-  assert.match(s, /`\/` 와 `\/guide` 는 모든 사용자에게 두 증권사 사용법/);
-  assert.match(s, /모든 키움증권 사용자의 에이전트가 이 사용법을 읽습니다/);
+  assert.match(s, /`\/` 와 `\/guide` 의 사용법은 증권사 이름을 말하지 않는 글 하나라, 토스증권을 켜도 달라지지 않습니다/);
+  assert.doesNotMatch(s, /두 증권사 사용법/);
   assert.match(s, /저장된 키움 통합 키는 그대로/);
   assert.match(s, /증권사를 묻지 말라/);
   assert.match(s, /토스증권 사용자가 생기지 않습니다/);
@@ -713,7 +653,8 @@ test('docs/deploy.md: the update steps hold Toss back before the deploy, the smo
   assert.match(step3, /TOSS_ENABLED: '0'/, 'the config step says how to keep Kiwoom only');
   assert.match(step3, /토스를 켜는 빌드/);
   assert.match(step3, /운영자가 직접 고칩니다/);
-  assert.match(step3, /아무것도 넣지 않으면 토스증권이 켜져 `\/` 와 `\/guide` 가 모든 사용자에게 두 증권사 사용법/, 'what happens when nothing is set');
+  assert.match(step3, /아무것도 넣지 않으면 토스증권이 켜집니다/, 'what happens when nothing is set');
+  assert.doesNotMatch(step3, /두 증권사 사용법/);
   assert.match(step3, /저장된 키움 통합 키는 그대로/);
   assert.match(step3, /토스증권 사용자가 생기지 않습니다/);
   const s6 = docSection(deploy, '## 6. 첫 사용자로 확인 (키움증권 모의투자)');
@@ -749,12 +690,12 @@ test('README: wherever it says how to sign up, Toss is offered only when the ope
   assert.match(what, /운영자가 토스 신청을 열었을 때만 토스증권을 고를 수 있고, 그렇지 않으면 키움증권 신청서/);
   const quick = docSection(readme, '## 바로 써 보기');
   assert.doesNotMatch(quick, /증권사를 골라 신청/);
-  assert.match(quick, /^1\. [^\n]*어느 증권사인지 묻습니다[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만 신청서에서 고를 수 있습니다/m, 'the agent\'s question is qualified at once');
+  assert.match(quick, /^1\. [^\n]*증권사는 신청서에서 직접 고릅니다[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만 신청서에서 고를 수 있습니다/m, 'where the broker is picked is qualified at once');
   assert.match(quick, /^2\. [^\n]*토스증권이 "지금은 신청을 받지 않습니다" 로 나오면 키움증권 신청만 받습니다/m);
   const agents = docSection(readme, '### 쓸 수 있는 AI 에이전트');
   assert.match(agents, /다른 증권사도 쓰려면[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만/);
   const first = docSection(readme, '### 처음 한 번: 연결하기');
-  assert.match(first, /^2\. [^\n]*어느 증권사를 연결할까요\? 키움증권, 토스증권[^\n]*\n[^\n]*\n?[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만 신청할 수 있습니다/m, 'the broker question is followed by the qualification');
+  assert.match(first, /^2\. [^\n]*증권사는 신청서에서 직접 고릅니다[^\n]*\n[^\n]*토스증권은 운영자가 토스 신청을 열었을 때만 신청할 수 있습니다/m, 'where the broker is picked is followed by the qualification');
   assert.match(first, TOSS_OFFER);
 });
 
@@ -772,7 +713,7 @@ test('docs/deploy.md: what a TOSS_ENABLED=0 server shows, how to turn Toss on la
   const s = docSection(repoFile('docs/deploy.md'), '### 토스를 켜는 빌드');
   const hold = s.split('\n').find((l) => l.includes("`TOSS_ENABLED: '0'` 을 넣으면")) ?? '';
   assert.doesNotMatch(hold, /관리 화면이 지금처럼 키움증권만/, 'the admin page still shows the Toss rows');
-  assert.match(hold, /사용법과 신청서는 키움증권만의 것/);
+  assert.match(hold, /신청서는 키움증권만의 것이고 \(사용법은 증권사를 말하지 않아 그대로\)/);
   assert.match(hold, /`\/recover`, `\/privacy`, `\/admin` 의 제목은 "키움 중계 서버" 그대로/);
   assert.match(hold, /토스증권 줄은 "받지 않음" 이고 그 이유에 "토스증권 연결 없음"/);
   assert.match(hold, /"토스 신청 받기 켜기" 버튼과 "사용자 추가 \(토스증권\)" 칸은 없습니다/);

@@ -257,7 +257,7 @@ test('switching a Kiwoom user to Toss: the old combined key answers 401 without 
   const combined = /id="combined-key"[^>]*>([^<]+)</.exec(html)![1];
   const me = await s.call(`Bearer ${combined}`);
   assert.equal(me.status, 200);
-  assert.equal((await me.json() as { broker: string }).broker, 'toss');
+  assert.equal('broker' in (await me.json() as object), false, 'me does not name the broker');
   assert.equal(s.kiwoomFake.calls.length, kiwoomCalls, 'still nothing of Kiwoom');
 });
 
