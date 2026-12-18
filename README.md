@@ -13,6 +13,10 @@ HTS 도 증권 앱도 열지 않고, AI 에이전트와 채팅하듯 내 키움�
 
 <sub>Talk to an AI agent such as Muse (Meta) or Grok Bot (xAI) to trade on Kiwoom Securities or Toss Securities (Korea): quotes, orders you preview and approve, and daily market briefings, through a self-hostable relay for the brokers' REST APIs.</sub>
 
+> [!WARNING]
+> ### 개인 용도로만 쓰세요
+> **본인 계좌를 본인이 쓰는 용도로만 만든 프로젝트입니다.** 다른 사람에게 중계 서버를 열어 주거나 서비스로 제공하면 증권사 API 이용 정책(예: 토스증권 Open API 의 "제 3자에게 배포하는 행위는 엄격히 금지")이나 관련 법에 걸릴 수 있습니다. 확인과 책임은 운영하는 본인에게 있습니다.
+
 ## 이런 걸 합니다
 
 - **말로 주문하고, 승인은 내가.** 시세를 묻고, 사고팔고, 체결까지 확인합니다. 주문은 언제나 미리보기 → 내 승인 → 실제 주문 순서라, 승인 없이는 한 주도 나가지 않습니다.
@@ -32,7 +36,7 @@ HTS 도 증권 앱도 열지 않고, AI 에이전트와 채팅하듯 내 키움�
 
 ## 바로 써 보기
 
-지금 운영 중인 중계 서버는 `https://stock-openapi-gw.try-dabble.com` 입니다. 신청한 뒤 운영자가 승인하면 씁니다.
+`https://stock-openapi-gw.try-dabble.com` 은 작성자가 개인 용도로 쓰는 중계 서버라 공개 신청을 받지 않습니다. 쓰려면 이 저장소의 코드로 자기 중계 서버를 운영하고 (아래 "운영자가 준비할 것"), 아래 주소를 자기 서버 주소로 바꿔 읽습니다.
 
 1. AI 에이전트에게 "`https://stock-openapi-gw.try-dabble.com` 의 사용법을 읽고 stock-openapi-gw 커넥터로 증권사 연결을 도와줘" 라고 말합니다. 증권사는 신청서에서 직접 고릅니다. 토스증권은 운영자가 토스 신청을 열었을 때만 신청서에서 고를 수 있습니다.
 2. 에이전트가 알려 주는 신청 주소에서 신청하고(신청서 위쪽의 "신청할 증권사" 에서 어느 증권사 신청서인지 확인합니다. 토스증권이 "지금은 신청을 받지 않습니다" 로 나오면 키움증권 신청만 받습니다), 메일로 온 초대 링크에서 그 증권사의 키로 통합 키를 만듭니다.

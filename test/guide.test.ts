@@ -416,6 +416,17 @@ guideTest('the title, the human section and the setup steps speak of the AI agen
   assert.doesNotMatch(text.split('## 1. 처음 준비')[1].split('\n## ')[0], /Muse 에게|Muse 채팅|Muse 로 쓸|Muse 에 열려/);
 });
 
+test('README: personal use only, said in a warning box before the feature list, and the public server takes no applications', () => {
+  const readme = repoFile('README.md');
+  const top = readme.split('\n## 이런 걸 합니다')[0];
+  assert.match(top, /> \[!WARNING\]\n> ### 개인 용도로만 쓰세요\n> \*\*본인 계좌를 본인이 쓰는 용도로만/);
+  assert.match(top, /다른 사람에게[^\n]*증권사 API 이용 정책[^\n]*제 3자에게 배포하는 행위는 엄격히 금지/);
+  const quick = readme.split('\n## 바로 써 보기')[1].split('\n## ')[0];
+  assert.match(quick, /작성자가 개인 용도로 쓰는 중계 서버라 공개 신청을 받지 않습니다/);
+  assert.match(quick, /자기 중계 서버를 운영하고[^\n]*자기 서버 주소로 바꿔/);
+  assert.doesNotMatch(quick, /신청한 뒤 운영자가 승인하면 씁니다/);
+});
+
 test('README: Muse and Grok Bot both work, any agent with a secure store may be used, Pickle is not recommended', () => {
   const readme = repoFile('README.md');
   assert.match(readme.split('\n')[0], /Muse[^\n]*Grok Bot/);
